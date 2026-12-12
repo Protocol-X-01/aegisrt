@@ -8,9 +8,9 @@ Deadline: **15 December 2026, 2:00 pm Eastern / 7:00 pm UK (GMT)**.
 - [x] QNX SDP 8.0 x86_64 service build and host tests run locally.
 - [x] QNX 8.0 QEMU sleeping-worker recovery evidence recorded separately.
 - [x] English project description drafted with evidence and limitations.
-- [ ] Public, open-source repository with all necessary source, assets, license,
-      build/run instructions and demonstrated QNX connection. Current GitHub
-      repository is private and most current files are untracked locally.
+- [x] Public, open-source repository with source, assets, license and build/run
+      instructions at `https://github.com/Protocol-X-01/aegisrt` (public 12 Dec
+      2026). QNX connection is documented; QNX QEMU demo footage still to record.
 - [ ] Review code, history, model/data licenses, secrets and personal information
       before making anything public. Obtain approval for publication.
 - [ ] Verify QNX QEMU startup/demo from the exact deliverable and record it.

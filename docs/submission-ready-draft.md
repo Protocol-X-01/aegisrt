@@ -51,7 +51,7 @@ camera-app superiority has been demonstrated. Finish the sensor-specific capture
 setup, validate with real labelled frames, and measure timing on the target.
 
 ## Required links (fill after review)
-- Public source repository: `https://github.com/Protocol-X-01/aegisrt` (currently private)
+- Public source repository: `https://github.com/Protocol-X-01/aegisrt` (public since 12 Dec 2026)
 - Public YouTube demonstration: not yet created or uploaded
 - Optional codelab URL: `docs/qnx-qemu-boot.md` after repository publication
 
