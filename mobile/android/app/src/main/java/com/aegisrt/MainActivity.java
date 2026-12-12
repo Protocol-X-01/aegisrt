@@ -1421,9 +1421,15 @@ public class MainActivity extends Activity
     }
 
     private void recWrite(String line) {
+        // A field session can be killed without warning (app backgrounded,
+        // battery optimisation, force stop). A BufferedWriter holding a
+        // partially-written line becomes an unparseable .jsonl and breaks the
+        // MP4/log pairing check. Write the complete line in one call and flush
+        // it immediately so every line on disk is whole.
         try {
             recWriter.write(line);
             recWriter.newLine();
+            recWriter.flush();
         } catch (IOException e) { logError = true; }
     }
 

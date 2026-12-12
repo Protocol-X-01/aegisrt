@@ -31,7 +31,11 @@ def read_log(path, stem):
             try:
                 row = json.loads(line)
             except ValueError:
-                raise ValueError(f"Invalid JSON on log line {number}.") from None
+                raise ValueError(
+                    f"Invalid JSON on log line {number}. The recorder may have "
+                    "been stopped mid-write; run repair_log.py --check on this "
+                    "file, then --repair if it confirms a truncated tail."
+                ) from None
             if not isinstance(row, dict) or not isinstance(row.get("type"), str):
                 raise ValueError(f"Invalid event on log line {number}.")
             kind = row["type"]
