@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.aegisrt.recorder" android:versionCode="3" android:versionName="1.2">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="true"/>
+    <queries><package android:name="com.openai.chatgpt"/></queries>
+    <application android:label="AegisRT Recorder" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <provider android:name=".FieldNoteProvider" android:authorities="com.aegisrt.recorder.fieldnotes"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name=".FieldPhotoExportActivity" android:exported="false"/>
+        <activity android:name=".VideoReviewActivity" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

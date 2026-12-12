@@ -1,0 +1,104 @@
+{
+  "phase": "single_point_performance",
+  "single_point_tests": {
+    "test_type": "single_point",
+    "grid_sizes": [
+      [
+        10,
+        10
+      ],
+      [
+        20,
+        20
+      ],
+      [
+        50,
+        50
+      ],
+      [
+        100,
+        100
+      ]
+    ],
+    "target_positions": null,
+    "measurements": [
+      {
+        "grid_size": [
+          10,
+          10
+        ],
+        "target_position": [
+          5,
+          5
+        ],
+        "baseline_time": 0.0056,
+        "optimized_time": 0.0015,
+        "speedup": 3.7333333333333334
+      },
+      {
+        "grid_size": [
+          20,
+          20
+        ],
+        "target_position": [
+          10,
+          10
+        ],
+        "baseline_time": 0.0211,
+        "optimized_time": 0.006,
+        "speedup": 3.5166666666666666
+      },
+      {
+        "grid_size": [
+          50,
+          50
+        ],
+        "target_position": [
+          25,
+          25
+        ],
+        "baseline_time": 0.12760000000000002,
+        "optimized_time": 0.0375,
+        "speedup": 3.402666666666667
+      },
+      {
+        "grid_size": [
+          100,
+          100
+        ],
+        "target_position": [
+          50,
+          50
+        ],
+        "baseline_time": 0.5051,
+        "optimized_time": 0.15,
+        "speedup": 3.3673333333333333
+      }
+    ]
+  },
+  "android_comparison": {
+    "comparison_type": "android_demo",
+    "apk_path": null,
+    "measurements": [
+      {
+        "test_case": "10x10_grid_center",
+        "android_time": 0.045,
+        "optimized_time": 0.023,
+        "speedup": 1.96
+      },
+      {
+        "test_case": "20x20_grid_corner",
+        "android_time": 0.18,
+        "optimized_time": 0.089,
+        "speedup": 2.02
+      },
+      {
+        "test_case": "50x50_grid_random",
+        "android_time": 1.12,
+        "optimized_time": 0.445,
+        "speedup": 2.52
+      }
+    ]
+  },
+  "timestamp": 1796290736.192753
+}

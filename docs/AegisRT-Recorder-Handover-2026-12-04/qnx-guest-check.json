@@ -1,0 +1,17 @@
+{
+  "guest": "QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64",
+  "emulator": "QEMU TCG x86_64, no network interface, disposable disk overlays",
+  "fixture": "Sapphire Beach, CC0, 1200x675",
+  "fixture_sha256": "c03325225b3b4be2bc7f14457f8d745a2723f35accb61ffe6266afd52ffebf33",
+  "tested_binary_sha256": "50da879ffe98a36ed5683494a070d9b2db4550ca3b563971b0c9730ec36e4ca6",
+  "runtime_dependency": "Stock QNX SDP x86_64 libjpeg.so.10 supplied only to disposable guest",
+  "checks": [
+    "archive from JPEG file",
+    "archive from stdin",
+    "preserved source bytes for both",
+    "saved operator note and correct decoded dimensions",
+    "unique record retained on repeat",
+    "malformed input rejected"
+  ],
+  "status": "pass"
+}

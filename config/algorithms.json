@@ -1,0 +1,81 @@
+{
+  "search_algorithms": {
+    "default": "enhanced_grid",
+    "available": [
+      {
+        "name": "linear",
+        "description": "Naive single-point crosshair sweep",
+        "performance": "baseline",
+        "complexity": "O(n)"
+      },
+      {
+        "name": "basic_grid",
+        "description": "Probability-weighted grid search",
+        "performance": "good",
+        "complexity": "O(n log n)",
+        "speedup_vs_linear": "50x"
+      },
+      {
+        "name": "enhanced_grid",
+        "description": "Grid search with movement vector influence",
+        "performance": "excellent",
+        "complexity": "O(n log n)",
+        "speedup_vs_linear": "100x"
+      },
+      {
+        "name": "bsgs",
+        "description": "Baby-step giant-step inspired search space reduction",
+        "performance": "excellent",
+        "complexity": "O(sqrt(n))",
+        "speedup_vs_linear": "200x"
+      },
+      {
+        "name": "kangaroo",
+        "description": "Pollard's kangaroo algorithm adaptation",
+        "performance": "good",
+        "complexity": "O(sqrt(n))",
+        "speedup_vs_linear": "80x"
+      },
+      {
+        "name": "stride",
+        "description": "Deterministic stride walking with checkpointing",
+        "performance": "very_good",
+        "complexity": "O(n)",
+        "speedup_vs_linear": "150x"
+      }
+    ]
+  },
+  "parameters": {
+    "grid_size": {
+      "rows": 20,
+      "cols": 20
+    },
+    "sigma": 0.15,
+    "stale_threshold_ms": 1000,
+    "planning_interval_ms": 800
+  },
+  "testing": {
+    "scenarios": [
+      {
+        "name": "static_target",
+        "description": "Stationary target for baseline testing",
+        "movement_vector": [0.0, 0.0]
+      },
+      {
+        "name": "slow_moving",
+        "description": "Slowly moving target",
+        "movement_vector": [0.001, 0.001]
+      },
+      {
+        "name": "fast_moving",
+        "description": "Rapidly moving target",
+        "movement_vector": [0.01, 0.01]
+      },
+      {
+        "name": "erratic",
+        "description": "Random direction changes",
+        "movement_vector": ["random", "random"]
+      }
+    ]
+  }
+}

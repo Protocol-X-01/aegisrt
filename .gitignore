@@ -1,3 +1,20 @@
 bin/
 *.o
 *.log
+
+# Local toolchains, caches, generated images, and build outputs.
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/.cxx/
+mobile/android/app/build/
+**/__pycache__/
+*.pyc
+# Image-builder output can contain machine-specific SSH/private keys.
+qnx/qemu/
+a.out
+core/test-dtqw
+hackathon/test-vision
+hackathon/test-thermal-detection
+hackathon/test-flight-loop
+hackathon/test-ego-motion
+gpu-bench

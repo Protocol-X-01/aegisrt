@@ -1,0 +1,37 @@
+{
+  "verified_at_utc": "2026-12-04T18:29:48.702598+00:00",
+  "device": "Xiaomi 12T",
+  "model": "22071212AG",
+  "android": "15",
+  "transport": "authorized USB",
+  "package": "com.aegisrt.recorder",
+  "version": "1.2",
+  "version_code": 3,
+  "release_sha256": "485721ac5a0a9dfe6c4ec23096bfc33b554cde30eb7a25872cb59db52d7de3a6",
+  "installed_sha256": "485721ac5a0a9dfe6c4ec23096bfc33b554cde30eb7a25872cb59db52d7de3a6",
+  "original_package_still_present": "com.aegisrt",
+  "source_build_check": "All 26 packaged application files were byte-identical to the rebuilt local source APK; certificates matched.",
+  "physical_device_capture_performed": false,
+  "synthetic_fixture_scope": "Rechecked existing Android Emulator recordings originally made on Recorder 1.0; the Recording.java implementation and sync checker were unchanged in 1.2. Duration versus monotonic capture window only; not Xiaomi timing or absolute scene alignment.",
+  "checks": {
+    "home-interrupt": {
+      "status": "pass",
+      "end_reason": "activity_pause",
+      "decoded_frames": 215,
+      "max_gap_ms": 250,
+      "absolute_gap_ms": 78.11689788888816
+    },
+    "manual-stop": {
+      "status": "pass",
+      "end_reason": "user_stop",
+      "decoded_frames": 217,
+      "max_gap_ms": 250,
+      "absolute_gap_ms": 32.654393333333246
+    },
+    "process-kill": {
+      "status": "incomplete",
+      "max_gap_ms": 250,
+      "reason": "No final end record. The video and log cannot be verified as a pair."
+    }
+  }
+}

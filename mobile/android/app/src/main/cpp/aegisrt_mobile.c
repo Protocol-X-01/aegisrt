@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../../../../../core/grid-search.h"
+#include "../../../../../../core/focus-af.h"
+#include "../../../../../../core/ego-motion.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -253,12 +255,14 @@ Java_com_aegisrt_MainActivity_detectMotion(JNIEnv *env, jclass clazz,
 
 /*
  * Multi-object motion detection: connected-component labeling of the motion
- * mask. Returns float[3*K] = {cx, cy, confidence} per blob (K = blob count,
- * largest first, up to 16). confidence = blob pixels / total pixels. This lets
- * the app keep one tracker per moving object instead of a single centroid.
+ * mask. Returns float[4*K] = {cx, cy, significance, area} per blob (K = blob
+ * count, ranked by motion significance = peak contrast / 64, up to 32). A tiny
+ * sharp mover (bird/squirrel) ranks equal to a large one -> any-size detection.
+ * area = blob pixels / total pixels (for monocular ranging). This lets the app
+ * keep one tracker per moving object instead of a single centroid.
  */
-#define AEG_MAXT 16
-#define AEG_MAXC 64
+#define AEG_MAXT 32
+#define AEG_MAXC 128
 JNIEXPORT jfloatArray JNICALL
 Java_com_aegisrt_MainActivity_detectMultiMotion(JNIEnv *env, jclass clazz,
                                                 jbyteArray frame, jint width,
@@ -280,6 +284,7 @@ Java_com_aegisrt_MainActivity_detectMultiMotion(JNIEnv *env, jclass clazz,
     int *queue = malloc((size_t)n * sizeof(int));
     long sumx[AEG_MAXC], sumy[AEG_MAXC];
     int cnt[AEG_MAXC];
+    float peak[AEG_MAXC];
     int ncomp = 0;
 
     if (mask && seen && queue) {
@@ -293,13 +298,16 @@ Java_com_aegisrt_MainActivity_detectMultiMotion(JNIEnv *env, jclass clazz,
         for (int i = 0; i < n && ncomp < AEG_MAXC; i++) {
             if (!mask[i] || seen[i]) continue;
             int id = ncomp++;
-            sumx[id] = 0; sumy[id] = 0; cnt[id] = 0;
+            sumx[id] = 0; sumy[id] = 0; cnt[id] = 0; peak[id] = 0;
             int head = 0, tail = 0;
             queue[tail++] = i; seen[i] = 1;
             while (head < tail) {
                 int p = queue[head++];
                 int x = p % width, y = p / width;
                 sumx[id] += x; sumy[id] += y; cnt[id]++;
+                float d = (float)(f[p] & 0xFF) - bg[p];
+                if (d < 0) d = -d;
+                if (d > peak[id]) peak[id] = d;
                 if (x > 0 && mask[p-1] && !seen[p-1]) { seen[p-1]=1; queue[tail++]=p-1; }
                 if (x < width-1 && mask[p+1] && !seen[p+1]) { seen[p+1]=1; queue[tail++]=p+1; }
                 if (y > 0 && mask[p-width] && !seen[p-width]) { seen[p-width]=1; queue[tail++]=p-width; }
@@ -310,20 +318,25 @@ Java_com_aegisrt_MainActivity_detectMultiMotion(JNIEnv *env, jclass clazz,
     /* Keep blobs >= MINPX, sort largest first, cap at AEG_MAXT. */
     int idx[AEG_MAXC], kc = 0;
     for (int c = 0; c < ncomp; c++) if (cnt[c] >= MINPX) idx[kc++] = c;
+    /* Rank by motion significance (peak contrast), NOT size: a tiny sharp mover
+     * ranks equal to a large one -> any-size multi-object detection. */
     for (int a = 0; a < kc; a++)
         for (int b = a+1; b < kc; b++)
-            if (cnt[idx[b]] > cnt[idx[a]]) { int t = idx[a]; idx[a] = idx[b]; idx[b] = t; }
+            if (peak[idx[b]] > peak[idx[a]]) { int t = idx[a]; idx[a] = idx[b]; idx[b] = t; }
     int K = kc < AEG_MAXT ? kc : AEG_MAXT;
     if (K > 0) {
-        out = (*env)->NewFloatArray(env, 3 * K);
-        float *vals = malloc((size_t)3 * K * sizeof(float));
+        out = (*env)->NewFloatArray(env, 4 * K);
+        float *vals = malloc((size_t)4 * K * sizeof(float));
         for (int k = 0; k < K; k++) {
             int c = idx[k];
-            vals[3*k]   = (float)((double)sumx[c] / cnt[c]) / (float)width;
-            vals[3*k+1] = (float)((double)sumy[c] / cnt[c]) / (float)height;
-            vals[3*k+2] = (float)cnt[c] / (float)n;
+            float conf = peak[c] / 64.0f;
+            if (conf > 1.0f) conf = 1.0f;
+            vals[4*k]   = (float)((double)sumx[c] / cnt[c]) / (float)width;
+            vals[4*k+1] = (float)((double)sumy[c] / cnt[c]) / (float)height;
+            vals[4*k+2] = conf;
+            vals[4*k+3] = (float)cnt[c] / (float)n;
         }
-        (*env)->SetFloatArrayRegion(env, out, 0, 3 * K, vals);
+        (*env)->SetFloatArrayRegion(env, out, 0, 4 * K, vals);
         free(vals);
     }
     free(mask); free(seen); free(queue);
@@ -337,8 +350,10 @@ Java_com_aegisrt_MainActivity_detectMultiMotion(JNIEnv *env, jclass clazz,
 /*
  * Grid-of-grids centroids with OVERLAPPING windows (50% overlap), so several
  * close or overlapping objects each fall inside some window and get their own
- * centroid. Returns float[3*W*W], W = 2*sub-1 windows per side: {cx, cy, mass}
- * per window (normalized centroid of motion inside it; mass = moved/window px).
+ * centroid. Returns float[4*W*W], W = 2*sub-1 windows per side:
+ * {cx, cy, mass, peak} per window (normalized centroid of motion inside it;
+ * mass = moved/window px; peak = strongest |frame-bg| contrast in the window,
+ * /64 -> a tiny sharp mover registers even when its mass is small).
  */
 JNIEXPORT jfloatArray JNICALL
 Java_com_aegisrt_MainActivity_gridCentroids(JNIEnv *env, jclass clazz,
@@ -349,10 +364,10 @@ Java_com_aegisrt_MainActivity_gridCentroids(JNIEnv *env, jclass clazz,
     if (sub < 1) sub = 1;
     int W = 2 * sub - 1;              // overlapping windows per side
     int cells = W * W;
-    jfloatArray out = (*env)->NewFloatArray(env, 3 * cells);
+    jfloatArray out = (*env)->NewFloatArray(env, 4 * cells);
     jbyte *f = (*env)->GetByteArrayElements(env, frame, NULL);
     float *bg = (*env)->GetFloatArrayElements(env, background, NULL);
-    float *vals = calloc((size_t)3 * cells, sizeof(float));
+    float *vals = calloc((size_t)4 * cells, sizeof(float));
     unsigned char *mask = calloc(n, 1);
     if (f && bg && vals && mask) {
         const int THRESH = thresh > 0 ? thresh : 24;
@@ -373,20 +388,29 @@ Java_com_aegisrt_MainActivity_gridCentroids(JNIEnv *env, jclass clazz,
                 if (x1 > width) x1 = width;
                 if (y1 > height) y1 = height;
                 long sx = 0, sy = 0; int cnt = 0, tot = 0;
+                float peak = 0;
                 for (int y = y0; y < y1; y++)
                     for (int x = x0; x < x1; x++) {
                         tot++;
-                        if (mask[y * width + x]) { sx += x; sy += y; cnt++; }
+                        int p = y * width + x;
+                        if (mask[p]) {
+                            sx += x; sy += y; cnt++;
+                            float d = (float)(f[p] & 0xFF) - bg[p];
+                            if (d < 0) d = -d;
+                            if (d > peak) peak = d;
+                        }
                     }
                 if (cnt > 0 && tot > 0) {
-                    vals[3*c]   = (float)((double)sx / cnt) / (float)width;
-                    vals[3*c+1] = (float)((double)sy / cnt) / (float)height;
-                    vals[3*c+2] = (float)cnt / (float)tot;
+                    vals[4*c]   = (float)((double)sx / cnt) / (float)width;
+                    vals[4*c+1] = (float)((double)sy / cnt) / (float)height;
+                    vals[4*c+2] = (float)cnt / (float)tot;
+                    float pk = peak / 64.0f; if (pk > 1.0f) pk = 1.0f;
+                    vals[4*c+3] = pk;
                 }
             }
         }
     }
-    if (vals) { (*env)->SetFloatArrayRegion(env, out, 0, 3 * cells, vals); free(vals); }
+    if (vals) { (*env)->SetFloatArrayRegion(env, out, 0, 4 * cells, vals); free(vals); }
     free(mask);
     if (f) (*env)->ReleaseByteArrayElements(env, frame, f, JNI_ABORT);
     if (bg) (*env)->ReleaseFloatArrayElements(env, background, bg, JNI_ABORT);
@@ -794,4 +818,52 @@ Java_com_aegisrt_MainActivity_searchGridOfGrids(JNIEnv *env, jclass clazz,
     point_t t = { target_x, target_y };
     point_t h = { hint_x, hint_y };
     return search_grid_of_grids(&g, &t, &h, sigma, sub);
+}
+
+/*
+ * Contrast-AF sharpness metric (Tenengrad) of a pixel window in a grayscale Y
+ * frame. Higher = sharper. Lets the app measure focus quality inside the tracked
+ * target's OWN window (a few pixels), driving a lens-tap hill-climb that the
+ * camera's region-averaging AF can't do. Window coords are in pixels.
+ */
+JNIEXPORT jfloat JNICALL
+Java_com_aegisrt_MainActivity_afSharpness(JNIEnv *env, jclass clazz,
+                                          jbyteArray frame, jint width, jint height,
+                                          jint x0, jint y0, jint x1, jint y1) {
+    jbyte *f = (*env)->GetByteArrayElements(env, frame, NULL);
+    if (!f) return 0.0f;
+    float s = af_sharpness((const uint8_t *)f, width, height, x0, y0, x1, y1);
+    (*env)->ReleaseByteArrayElements(env, frame, f, JNI_ABORT);
+    return s;
+}
+
+/*
+ * Ego-motion compensation (drone-ready): a moving platform makes the WHOLE scene
+ * register as motion. Estimate the global translation prev->cur and shift the
+ * background model to the current viewpoint BEFORE subtraction, so static scenery
+ * stays cancelled and only true targets register. Thin JNI wrapper over the
+ * verified portable core (core/ego-motion.c). Returns float[2] = {dx, dy} pixels.
+ * background is updated in place (committed).
+ */
+JNIEXPORT jfloatArray JNICALL
+Java_com_aegisrt_MainActivity_compensateBackground(JNIEnv *env, jclass clazz,
+                                                   jbyteArray prev, jbyteArray cur,
+                                                   jint width, jint height,
+                                                   jfloatArray background) {
+    jfloatArray out = (*env)->NewFloatArray(env, 2);
+    float res[2] = {0.0f, 0.0f};
+    jbyte *p = (*env)->GetByteArrayElements(env, prev, NULL);
+    jbyte *c = (*env)->GetByteArrayElements(env, cur, NULL);
+    float *bg = (*env)->GetFloatArrayElements(env, background, NULL);
+    if (p && c && bg) {
+        int dx = 0, dy = 0;
+        ego_compensate((const uint8_t *)p, (const uint8_t *)c, bg, width, height, &dx, &dy);
+        res[0] = (float)dx;
+        res[1] = (float)dy;
+    }
+    if (p) (*env)->ReleaseByteArrayElements(env, prev, p, JNI_ABORT);
+    if (c) (*env)->ReleaseByteArrayElements(env, cur, c, JNI_ABORT);
+    if (bg) (*env)->ReleaseFloatArrayElements(env, background, bg, 0);
+    (*env)->SetFloatArrayRegion(env, out, 0, 2, res);
+    return out;
 }

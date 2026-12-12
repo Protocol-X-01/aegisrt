@@ -1,0 +1,9 @@
+Verified 2026-12-04. QEMU emulator version 11.1.3 (Debian 1:11.1.3+ds-2)
+Guest uname: QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+CPU emulation: TCG. Network interfaces: none. Guest disk: disposable qcow2 overlay.
+Guest access: system-provided serial console. Helper volume mounted read-only.
+Supervisor binary SHA-256: 1bf57a9e34b042ff80820fc6351768397524a0911ab94cb691c7bc99d9216094
+Supervisor PID 397330 survived; worker PID 405525 was replaced by worker PID 454678.
+PASS disposable worker recovery
+Guest helper files cleaned: True
+This verifies replacement of a benign sleeping process; startup-to-service readiness and production recovery latency were not measured.

@@ -1,0 +1,70 @@
+{
+  "apk_sha256": "421453676a898d06985679cc5e1eaa560c7ad388e5edb1ea988020782319ada7",
+  "android_release": "15",
+  "api_level": 35,
+  "synthetic_camera": "Android Emulator emulated back camera",
+  "network": "isolated Linux network namespace; airplane mode; no guest network route",
+  "home": {
+    "status": "pass",
+    "max_gap_ms": 250,
+    "end_reason": "activity_pause",
+    "session_ms": 7589.688534,
+    "start_call_ms": 298.911083,
+    "capture_start_ms": 304.460525,
+    "capture_stop_ms": 7589.688534,
+    "capture_window_ms": 7285.2280089999995,
+    "camera_callback_frames": 215,
+    "camera_callback_span_ms": 7173.737727,
+    "decoded_frames": 215,
+    "first_frame_pts_ms": 0.0,
+    "last_frame_pts_ms": 7173.688888888889,
+    "longest_frame_interval_ms": 36.36666666666667,
+    "encoded_duration_ms": 7207.111111111111,
+    "duration_source": "decoded first/last PTS and final frame duration",
+    "encoded_minus_capture_ms": -78.11689788888816,
+    "absolute_gap_ms": 78.11689788888816,
+    "scope": "Video playback duration versus the monotonic recorder start/stop window. Absolute alignment with scene events is unmeasured."
+  },
+  "manual": {
+    "status": "pass",
+    "max_gap_ms": 250,
+    "end_reason": "user_stop",
+    "session_ms": 7632.796741,
+    "start_call_ms": 318.884694,
+    "capture_start_ms": 326.275681,
+    "capture_stop_ms": 7632.796741,
+    "capture_window_ms": 7306.52106,
+    "camera_callback_frames": 217,
+    "camera_callback_span_ms": 7240.454369,
+    "decoded_frames": 217,
+    "first_frame_pts_ms": 0.0,
+    "last_frame_pts_ms": 7240.4111111111115,
+    "longest_frame_interval_ms": 35.93333333333333,
+    "encoded_duration_ms": 7273.866666666667,
+    "duration_source": "decoded first/last PTS and final frame duration",
+    "encoded_minus_capture_ms": -32.654393333333246,
+    "absolute_gap_ms": 32.654393333333246,
+    "scope": "Video playback duration versus the monotonic recorder start/stop window. Absolute alignment with scene events is unmeasured."
+  },
+  "process_kill": {
+    "status": "incomplete",
+    "max_gap_ms": 250,
+    "reason": "No final end record. The video and log cannot be verified as a pair.",
+    "scope": "Video playback duration versus the monotonic recorder start/stop window. Absolute alignment with scene events is unmeasured."
+  },
+  "export": [
+    {
+      "choice": "video_and_log",
+      "size_bytes": 331987,
+      "byte_identical_files": 2,
+      "sha256": "26d3bee9d818f9cfc77340e82f72812844c5fc0fe739d9c010f1ac32c63d54ab"
+    },
+    {
+      "choice": "video",
+      "size_bytes": 330993,
+      "byte_identical_files": 1,
+      "sha256": "8d16075c5d2ed82c9cb950dc43626ebfb79b6dae07775a81c81dc15099b0358e"
+    }
+  ],
+  "teardown": "Guest powered off. Private adb server/relay exited, and disposable AVD and private runtime files were removed."
+}

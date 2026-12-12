@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Desk objects · Motion study</title>
+<style>
+:root{color-scheme:dark;--bg:#161917;--panel:#212522;--line:#3a3f39;--text:#f0f0e7;--faint:#b2b7aa;--lime:#d7ee8e;--eraser:#c196fa;--spool:#78d3c0;--pencil:#edb461}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(1100px,100%);margin:0 auto;padding:clamp(24px,5vw,70px) clamp(15px,4vw,48px) 32px}
+header{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:24px}
+h1{margin:0;font:500 clamp(34px,5.3vw,65px)/1 Georgia,"Times New Roman",serif;letter-spacing:-.055em}
+.badge,.table-head,.clock,.time-row,.subhead{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace}
+.badge{white-space:nowrap;display:inline-flex;align-items:center;gap:8px;padding:5px 10px;color:var(--lime);border:1px solid #535e3c;border-radius:50px;font-size:11px;letter-spacing:.025em}
+.badge::before{content:"";width:7px;height:7px;background:var(--lime);border-radius:50%}
+.player{margin:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)}
+.table-head{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;color:var(--faint);font-size:11px;letter-spacing:.06em}
+button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.grid-button{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 11px;color:var(--text);background:#30352f;border:1px solid #494f46;border-radius:7px;font-size:11px}
+.grid-button[aria-pressed="true"]{background:#3c4533;border-color:#788565;color:#e3edc9}
+button:focus-visible,input:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+#stage{display:block;width:100%;height:auto;background:#dedbcf}
+#stage .mark text{font:600 14px system-ui,sans-serif;text-anchor:middle;fill:#fff}
+.mark .leader{fill:none;stroke-width:1.7;stroke-linecap:round}
+.controls{display:grid;grid-template-columns:auto minmax(60px,1fr) auto;align-items:center;gap:20px;padding:16px}
+.transport{display:flex;gap:6px}
+.transport button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:6px 12px;color:var(--text);background:#313630;border:1px solid #4a5147;border-radius:7px;font-size:14px;font-weight:600}
+.transport button[aria-pressed="true"]{color:#192110;background:var(--lime);border-color:var(--lime)}
+input[type=range]{width:100%;margin:0;cursor:pointer;accent-color:var(--lime);min-height:36px}
+.clock{font-size:12px;white-space:nowrap;color:var(--faint);font-variant-numeric:tabular-nums}
+.clock output{color:var(--text)}
+.objects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0;list-style:none;margin:0}
+.objects li{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:12px 3px}
+.swatch{width:10px;height:10px;flex:none;display:block;border-radius:3px;background:var(--obj)}
+.objects li[data-visible="false"] .swatch{background:transparent;border:2px solid var(--obj)}
+.name,.status{display:block}
+.name{font-size:14px;font-weight:620}
+.status{color:var(--faint);font-size:12px}
+.objects li[data-visible="false"] .status{color:var(--obj)}
+.roster-head{display:flex;align-items:center;justify-content:space-between;margin-top:16px;gap:12px}
+.roster-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.grid-button:disabled{opacity:.45;cursor:default}
+.count-label{color:var(--text);letter-spacing:0}
+.grid-readout{display:flex;flex-wrap:wrap;gap:0 12px;margin-right:10px;letter-spacing:0}
+.grid-readout span{display:block}
+@media(max-width:620px){.roster-head{flex-wrap:wrap}.roster-actions .grid-button{min-height:32px}.time-row{font-size:10px}}
+.roster-head .grid-button{min-height:38px;white-space:nowrap}
+#roster-total{font:12px ui-monospace,monospace;color:var(--faint)}
+.objects li{padding:0}
+.roster-item{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid transparent;padding:10px 4px;background:transparent;color:var(--text);width:100%;border-radius:6px}
+.roster-item[aria-pressed="true"]{background:#30352d;border-color:#5c6255}
+.compact-marker{display:none;stroke:#fff6e1;stroke-width:1.7}
+.mark.compact .tag,.mark.compact .leader{display:none}
+.mark.compact .compact-marker{display:inline}
+h2{margin:0;font-size:16px;font-weight:550}
+.note{color:var(--faint);margin:8px 0 0;font-size:13px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:620px){
+ main{padding-top:24px}header{margin-bottom:16px}h1{font-size:clamp(30px,8.5vw,45px)}
+ .table-head{padding:5px 9px}
+ .controls{grid-template-columns:1fr auto;gap:4px 10px;padding:9px 12px 5px}
+ .controls input{grid-column:1/-1;grid-row:2}.clock{grid-column:2;grid-row:1}
+ .objects{gap:6px}.objects li{gap:6px;align-items:flex-start}.swatch{margin-top:5px;width:8px;height:8px}
+ .name{font-size:12px}.status,.note{font-size:11px}
+ #stage .mark text{font-size:19px}
+}
+@media(max-width:360px){.badge{font-size:10px;padding:4px 7px}.transport button{font-size:12px;padding:5px 8px}.controls{gap:1px 6px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Desk objects</h1><span class="badge">Scripted example</span></header>
+<figure class="player" aria-label="Eight-second desk-object playback">
+<div class="table-head"><div class="grid-readout" role="status" aria-atomic="true">
+<span class="count-label" id="view-count">3 in view / 3 objects</span>
+<span id="grid-detail">4 × 4 subdivisions per square</span></div>
+<button type="button" class="grid-button" id="grid-toggle" aria-pressed="true" aria-controls="reference-grid">
+<svg aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor"><rect x=".8" y=".8" width="12.4" height="12.4" rx="1.2"/><path d="M5 1v12m4-12v12M1 5h12M1 9h12"/></svg>Grid</button></div>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" role="img" aria-labelledby="scene-title scene-desc">
+<title id="scene-title">Labeled objects on a gridded tabletop</title>
+<desc id="scene-desc">Desk objects move along scripted paths. The default scene includes an eraser that passes behind an index card. The readout above the tabletop counts visible props. Finer grid lines appear as more props are visible.</desc>
+<defs>
+ <linearGradient id="table" x2=".8" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ece8da"/><stop offset=".55" stop-color="#e2dece"/><stop offset="1" stop-color="#d9d6c9"/></linearGradient>
+ <linearGradient id="rubber" x2=".4" y2="1"><stop stop-color="#c599ff"/><stop offset=".48" stop-color="#ae76ee"/><stop offset="1" stop-color="#9c61dc"/></linearGradient>
+ <linearGradient id="thread" x2="1" y2="0"><stop stop-color="#387c70"/><stop offset=".46" stop-color="#80cdb4"/><stop offset="1" stop-color="#438c7b"/></linearGradient>
+ <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f9f4e1"/><stop offset="1" stop-color="#e9e3ce"/></linearGradient>
+ <pattern id="major" width="96" height="96" patternUnits="userSpaceOnUse">
+  <path id="grid-subdivisions" fill="none" stroke="#7f857c" stroke-opacity=".37" stroke-width=".85"/>
+  <path d="M96 0H0V96" fill="none" stroke="#797e74" stroke-opacity=".58" stroke-width="1.3"/>
+ </pattern>
+</defs>
+<rect width="720" height="300" fill="url(#table)"/>
+<rect id="reference-grid" width="720" height="300" fill="url(#major)"/>
+<!-- Authored prop geometry. The index card sits above the three props in paint order. -->
+<g id="eraser-prop" transform="translate(87 111) rotate(-8)">
+ <rect x="-29" y="-13" width="63" height="34" rx="8" fill="#493849" opacity=".19"/>
+ <rect x="-32" y="-17" width="64" height="34" rx="8" fill="#784aa7"/>
+ <rect x="-32" y="-18" width="64" height="30" rx="8" fill="url(#rubber)" stroke="#7950a7" stroke-width="1.1"/>
+ <path d="M-24-13H-7m3 0h5" fill="none" stroke="#e4c9ff" stroke-width="2" stroke-linecap="round"/>
+ <path d="M12-17c-2 9-2 18-1 29m5-29c-2 9-2 18-1 29" fill="none" stroke="#8650b3" opacity=".65"/>
+</g>
+<g id="spool-prop" transform="translate(375 214) rotate(9)">
+ <ellipse cx="2" cy="9" rx="30" ry="17" fill="#36574e" opacity=".2"/>
+ <path d="M-21-12v21c0 14 42 14 42 0v-21" fill="url(#thread)" stroke="#35695f"/>
+ <ellipse cy="11" rx="25" ry="9" fill="#388576" stroke="#346c61"/>
+ <ellipse cy="8" rx="24" ry="7" fill="#57a392"/>
+ <path d="M-20-10V6c0 12 40 12 40 0v-16" fill="url(#thread)" stroke="#4a8979"/>
+ <path d="M-20-5q20 12 40 0M-20-2q20 12 40 0M-20 1q20 12 40 0M-20 4q20 12 40 0M-18 8q17 9 36 0" stroke="#3c8272" fill="none" stroke-width="1.1"/>
+ <ellipse cy="-12" rx="25" ry="9" fill="#57ae99" stroke="#367a69"/>
+ <ellipse cy="-14" rx="25" ry="8" fill="#84cbb8" stroke="#3b8875"/>
+ <ellipse cy="-14" rx="7.5" ry="3" fill="#345c50"/><path d="M-17-16q5-3 9-3" stroke="#c7e6cc" stroke-width="1.3" stroke-linecap="round" fill="none"/>
+</g>
+<g id="pencil-prop" transform="translate(167 223) rotate(-19)">
+ <path d="M-58 7-44 1H54q6 0 6 5t-6 6H-44Z" fill="#6a5839" opacity=".17"/>
+ <path d="m-60 0 17-6h85v12h-85z" fill="#d69b3c" stroke="#946b35" stroke-linejoin="round"/>
+ <path d="M-43-5h84v4h-84z" fill="#ffc36a"/><path d="M-43 1h84v4h-84z" fill="#d98c28"/>
+ <path d="m-60 0 17-6-2 3 2 3-2 3 2 3z" fill="#eac6a1"/>
+ <path d="m-60 0 6.5-2.3-.3 4.6z" fill="#43403a"/>
+ <path d="M40-6h12V6H40z" fill="#bcc4b4" stroke="#7b826f"/><path d="M43-5v10m6-10v10" stroke="#899489"/>
+ <path d="M52-6h4q5 0 5 6t-5 6h-4Z" fill="#cf8b7e" stroke="#99756c"/>
+</g>
+<g id="added-props"></g>
+<g id="index-card">
+ <path d="M455 84h153v83l-22 23H455z" fill="#695e4a" opacity=".16"/>
+ <path d="M452 80h154v82l-21 22H452z" fill="url(#paper)" stroke="#bab09b" stroke-width="1.2"/>
+ <path d="M462 102h132" stroke="#d9a997" stroke-width="1"/>
+ <path d="M462 115h132m-132 12h132m-132 12h132m-132 12h132m-132 12h118" stroke="#c8cfc1" stroke-width="1"/>
+ <path d="m585 184 1-22h20Z" fill="#d4cdb9" stroke="#b8af9b" stroke-linejoin="round"/>
+</g>
+<g id="marks"></g>
+</svg>
+<div class="controls">
+<div class="transport">
+<button id="play" type="button" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 1 9 5-9 5Z" fill="currentColor"/></svg>Play</button>
+<button id="pause" type="button" aria-pressed="true"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zm5 0h3v10H7z" fill="currentColor"/></svg>Pause</button>
+</div>
+<label class="sr" for="timeline">Playback time in seconds</label>
+<input type="range" id="timeline" min="0" max="8" step="0.01" value="0">
+<div class="clock"><output id="current" for="timeline">0.0</output> / 8.0 s</div>
+</div>
+</figure>
+<div class="roster-head">
+<h2>Object visibility <span id="roster-total"></span></h2>
+<div class="roster-actions">
+<button class="grid-button" id="add-clip" type="button">+ Add paper clip</button>
+<button class="grid-button" id="remove-object" type="button">Remove selected</button>
+<button class="grid-button" id="reset-scene" type="button">Reset scene</button>
+</div>
+</div>
+<ul class="objects" id="roster" aria-label="Select an object to show its name"></ul>
+<div id="announcement" role="status" class="sr"></div>
+<p class="note">Watch the eraser pass under the index card. In a crowded scene, select an object to see its name.</p>
+</main>
+<script>
+'use strict';
+// Scene coordinates, rotations and the cover interval are authored for this single illustration.
+const motion = {
+  eraser: [[0,87,111,-8],[1,141,123,7],[2,234,149,10],[2.6,299,162,6],[3.3,385,138,-6],[4,458,128,0],[4.3,484,128,0],[5.3,574,128,0],[6,641,134,0],[7,660,160,-10],[8,626,204,-14]],
+  spool: [[0,375,214,9],[1,356,206,2],[2,308,179,-10],[2.6,300,166,8],[3.3,277,138,13],[4,252,100,7],[5,221,83,-10],[6,173,102,2],[7,139,126,14],[8,99,163,3]],
+  pencil: [[0,167,223,-19],[1,199,206,-14],[2,252,178,-8],[2.6,292,168,-3],[3.3,353,194,4],[4,404,215,13],[5,474,234,7],[6,526,215,-8],[7,565,192,-14],[8,590,147,-21]]
+};
+const $ = id => document.getElementById(id);
+const duration = 8;
+const small = matchMedia('(max-width:620px)');
+const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+let position = 0, playing = false, baseTime = 0, frameId = 0, clips = 0, selected = null;
+const objects = [];
+const originalProps = [
+  {id:'eraser', short:'Eraser', name:'Violet eraser',color:'#c196fa', ink:'#513468', dx:-23,dy:-44,frame:motion.eraser},
+  {id:'spool', short:'Spool', name:'Teal spool',color:'#78d3c0', ink:'#265c53', dx:51,dy:-15,frame:motion.spool},
+  {id:'pencil', short:'Pencil', name:'Amber pencil',color:'#edb461', ink:'#755026', dx:0,dy:42,frame:motion.pencil}
+];
+// These four additional paths stay in the exposed tabletop margins throughout.
+const clipPaths = [
+  [[0,61,60,-12],[2,190,43,8],[4,282,53,23],[6,358,40,-16],[8,423,52,-8]],
+  [[0,625,248,-22],[2,528,260,3],[4,430,244,19],[6,301,254,2],[8,225,240,-12]],
+  [[0,74,247,9],[2,125,236,-6],[4,215,253,12],[6,342,231,-3],[8,475,248,10]],
+  [[0,655,60,15],[2,555,49,-4],[4,462,56,-13],[6,356,49,0],[8,258,54,12]]
+];
+const clipColors = [['#e6a09e','#884a47'],['#92c1d6','#407088'],['#c8b5ee','#66558d'],['#b7c990','#586e39']];
+const svgNS = 'http://www.w3.org/2000/svg';
+function svgElement(tag,attributes={}) {
+  const element = document.createElementNS(svgNS,tag);
+  for (const [name,value] of Object.entries(attributes)) element.setAttribute(name,value);
+  return element;
+}
+function selectObject(id) {
+  selected = id;
+  $('remove-object').disabled=!selected;
+  for (const object of objects) {
+    object.button.setAttribute('aria-pressed',String(object.id===selected));
+    object.mark.classList.toggle('compact',objects.length>3 && object.id!==selected);
+  }
+  const active = objects.find(object=>object.id===id);
+  if (active) $('marks').append(active.mark);
+}
+function registerObject(config,prop) {
+  const mark=svgElement('g',{class:'mark',id:config.id+'-mark'});
+  const line=svgElement('path',{class:'leader',stroke:config.ink});
+  const tag=svgElement('g',{class:'tag'});
+  const box=svgElement('rect',{rx:7,fill:config.ink});
+  const text=svgElement('text',{'dominant-baseline':'central'});
+  text.textContent=config.short;
+  tag.append(box,text);
+  const dot=svgElement('circle',{class:'compact-marker',r:4.5,fill:config.ink});
+  mark.append(line,tag,dot);
+  $('marks').append(mark);
+
+  const state=document.createElement('li');
+  state.id=config.id+'-state';
+  state.style.setProperty('--obj',config.color);
+  const button=document.createElement('button');
+  button.className='roster-item';button.type='button';
+  const swatch=document.createElement('span');swatch.className='swatch';
+  const copy=document.createElement('span');
+  const name=document.createElement('span');name.className='name';name.textContent=config.name;
+  const status=document.createElement('span');status.className='status';
+  copy.append(name,status);button.append(swatch,copy);state.append(button);$('roster').append(state);
+  button.addEventListener('click',()=>selectObject(config.id));
+  const object={...config,prop,mark,state,button,status,frames:config.frame,line,tag,box};
+  objects.push(object);
+  $('roster-total').textContent=String(objects.length);
+  return object;
+}
+function addClip() {
+  const n=clips++,id='clip-'+(n+1),[color,ink]=clipColors[n%clipColors.length];
+  const prop=svgElement('g',{id:id+'-prop'});
+  const path='M-12 6 7-12c8-8 18 2 11 9L-3 17c-8 8-18-2-11-9L4-9c5-5 10 1 6 5L-6 11';
+  prop.append(svgElement('path',{d:path,fill:'none',stroke:'#666457','stroke-width':4.3,'stroke-opacity':.32,transform:'translate(1.5 2.3)','stroke-linecap':'round'}));
+  prop.append(svgElement('path',{d:path,fill:'none',stroke:ink,'stroke-width':4,'stroke-linecap':'round'}));
+  prop.append(svgElement('path',{d:path,fill:'none',stroke:color,'stroke-width':1.6,'stroke-linecap':'round'}));
+  $('added-props').append(prop);
+  // Each repeat starts at a different point on a pre-authored path, played forward or backward.
+  const segment=clipPaths[n%clipPaths.length];
+  const offset=(Math.floor(n/clipPaths.length)*1.618)%16;
+  const object=registerObject({id,short:'Clip '+(n+1),name:'Paper clip '+(n+1),color,ink,dx:0,dy:0,phase:offset,frame:segment},prop);
+  arrangeTag(object);selectObject(id);draw(position);
+  $('announcement').textContent='Added paper clip '+(n+1)+'. '+objects.length+' objects.';
+}
+function removeSelected() {
+  const index=objects.findIndex(object=>object.id===selected);
+  if (index===-1) return;
+  const [object]=objects.splice(index,1);
+  object.mark.remove();object.state.remove();object.prop.style.display='none';
+  if (object.phase!==undefined) object.prop.remove();
+  selectObject(objects[Math.min(index,objects.length-1)]?.id || null);
+  draw(position);
+  $('announcement').textContent=object.name+' removed. '+objects.length+' objects.';
+}
+function resetScene() {
+  pause();
+  for (const object of objects) {
+    object.mark.remove();object.state.remove();
+    if (object.phase!==undefined) object.prop.remove();
+  }
+  objects.length=0;clips=0;
+  for (const config of originalProps) {
+    const prop=$(config.id+'-prop');prop.style.display='';
+    registerObject(config,prop);
+  }
+  selectObject(null);arrangeTags();draw(0);
+}
+function interpolate(frames, t) {
+  const end = frames.findIndex(frame => frame[0] >= t);
+  if (end < 1) return (end === 0 ? frames[0] : frames[frames.length-1]).slice(1);
+  const a = frames[end-1], b = frames[end];
+  const u = (t-a[0])/(b[0]-a[0]);
+  return [1,2,3].map(index => a[index]+(b[index]-a[index])*u);
+}
+function arrangeTag(object) {
+  const {id,short,dx,dy,line,tag,box} = object;
+  const mobile=small.matches;
+  const w=short.length*(mobile?11:8.5)+15, h=mobile?29:23;
+  const isClip=object.phase!==undefined;
+  const tagX=mobile && id==='spool'?62:dx;
+  const tagY=isClip?(object.frames[0][2]<150?33:-32):dy;
+  const start = id==='spool'?'22 -7':id==='eraser'?'-8 -16':isClip?'0 0':'0 7';
+  line.setAttribute('d','M'+start+' L'+tagX+' '+tagY);
+  tag.setAttribute('transform','translate('+tagX+' '+tagY+')');
+  for (const [name,value] of Object.entries({x:-w/2,y:-h/2,width:w,height:h})) box.setAttribute(name,value);
+}
+function arrangeTags() { objects.forEach(arrangeTag); }
+function updateGrid(inView) {
+  let subdivisions = 1;
+  if (inView >= 6) subdivisions = 8;
+  else if (inView >= 3) subdivisions = 4;
+  else if (inView === 2) subdivisions = 2;
+
+  const grid = $('reference-grid');
+  if (grid.dataset.subdivisions !== String(subdivisions)) {
+    const lines = [];
+    const size = Number($('major').getAttribute('width'));
+    for (let i = 1; i < subdivisions; i++) {
+      const at = size * i / subdivisions;
+      lines.push('M' + at + ' 0v' + size, 'M0 ' + at + 'h' + size);
+    }
+    $('grid-subdivisions').setAttribute('d', lines.join(' '));
+    grid.dataset.subdivisions = String(subdivisions);
+  }
+
+  const enabled = $('grid-toggle').getAttribute('aria-pressed') === 'true';
+  let detail = 'Grid off';
+  if (enabled) detail = subdivisions === 1 ? 'Main squares only' : subdivisions + ' × ' + subdivisions + ' subdivisions per square';
+  if ($('grid-detail').textContent !== detail) $('grid-detail').textContent = detail;
+}
+function draw(t) {
+  position = Math.min(duration,Math.max(0,t));
+  let inView = 0;
+  for (const object of objects) {
+    const cycle=object.phase===undefined?position:(position+object.phase)%16;
+    const [x,y,angle] = interpolate(object.frames,cycle>8?16-cycle:cycle);
+    const move = 'translate('+x+' '+y+')';
+    object.prop.setAttribute('transform',move+' rotate('+angle+')');
+    object.mark.setAttribute('transform',move);
+    const visible = object.id !== 'eraser' || position < 4.3 || position > 5.3;
+    if (visible) inView++;
+    if (object.state.dataset.visible !== String(visible)) {
+      const label = visible ? 'In view' : 'Out of view';
+      if (object.state.dataset.visible && object.id==='eraser') $('announcement').textContent = 'Violet eraser. '+label+'.';
+      object.state.dataset.visible = String(visible);
+      object.status.textContent = label;
+      object.mark.style.display = visible ? '' : 'none';
+    }
+  }
+  updateGrid(inView);
+  const count=inView+' in view / '+objects.length+(objects.length===1?' object':' objects');
+  if ($('view-count').textContent!==count) $('view-count').textContent=count;
+  if ($('roster-total').textContent!==String(objects.length)) $('roster-total').textContent=String(objects.length);
+  $('timeline').value = position.toFixed(2);
+  $('timeline').setAttribute('aria-valuetext',position.toFixed(1)+' of 8 seconds');
+  $('current').value = position.toFixed(1);
+}
+function setPlaying(next) {
+  playing = next;
+  $('play').setAttribute('aria-pressed',String(playing));
+  $('pause').setAttribute('aria-pressed',String(!playing));
+}
+function tick(now) {
+  if (!playing) return;
+  draw((now-baseTime)/1000);
+  if (position >= duration) setPlaying(false);
+  else frameId = requestAnimationFrame(tick);
+}
+function play() {
+  if (playing) return;
+  if (position >= duration) draw(0);
+  setPlaying(true);
+  baseTime = performance.now()-position*1000;
+  frameId = requestAnimationFrame(tick);
+}
+function pause() {
+  cancelAnimationFrame(frameId);
+  setPlaying(false);
+}
+$('play').addEventListener('click',play);
+$('pause').addEventListener('click',pause);
+$('timeline').addEventListener('input',event=>{pause();draw(Number(event.currentTarget.value));});
+$('grid-toggle').addEventListener('click',event=>{
+  const control=event.currentTarget;
+  const show=control.getAttribute('aria-pressed')!=='true';
+  control.setAttribute('aria-pressed',String(show));
+  $('reference-grid').style.display=show?'':'none';
+  draw(position);
+});
+small.addEventListener('change',arrangeTags);
+reduced.addEventListener('change',event=>{if(event.matches) pause();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden) pause();});
+$('add-clip').addEventListener('click',addClip);
+$('remove-object').addEventListener('click',removeSelected);
+$('reset-scene').addEventListener('click',resetScene);
+resetScene();
+// Leave the initial frame still. Motion starts only with an explicit Play action.
+</script>
+</body>
+</html>

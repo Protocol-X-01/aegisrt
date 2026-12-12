@@ -30,6 +30,10 @@ public class HudView extends View {
     private float[] trY = new float[0];
     private int[] trId = new int[0];
     private int subGrid = 0;
+    // Focus aim: where the lens is actually metering (central/peripheral/lock).
+    private boolean hasAim = false;
+    private float aimX = 0.5f, aimY = 0.5f;
+    private String aimSrc = "C";
 
     public HudView(Context c, AttributeSet a) {
         super(c, a);
@@ -67,6 +71,16 @@ public class HudView extends View {
     // Multi-target Grover telemetry: objects localized / tracked, probes used.
     public void setQuantum(int found, int n, int probes) {
         qLine = n > 0 ? String.format(Locale.US, "Q %d/%d  P%d", found, n, probes) : "";
+        invalidate();
+    }
+
+    // Focus aim marker: the point the lens is metering, and its source
+    // (C=central centroid, P=captured peripheral, L=lock-on).
+    public void setAim(float x, float y, String src) {
+        hasAim = true;
+        aimX = x;
+        aimY = y;
+        aimSrc = src;
         invalidate();
     }
 
@@ -113,6 +127,23 @@ public class HudView extends View {
         }
         line.setAlpha(255);
         line.setStrokeWidth(2.5f);
+
+        // Focus aim: a bright diamond where the lens is metering (C/P/L source).
+        if (hasAim) {
+            float ax = aimX * W, ay = aimY * H;
+            line.setColor(Color.rgb(255, 200, 0));
+            line.setStrokeWidth(2.5f);
+            float d = 20;
+            c.drawLine(ax, ay - d, ax + d, ay, line);
+            c.drawLine(ax + d, ay, ax, ay + d, line);
+            c.drawLine(ax, ay + d, ax - d, ay, line);
+            c.drawLine(ax - d, ay, ax, ay - d, line);
+            text.setColor(Color.rgb(255, 200, 0));
+            text.setTextSize(20f);
+            c.drawText(aimSrc, Math.min(ax + d + 4, W - 30), ay - 4, text);
+            text.setColor(Color.rgb(0, 255, 140));
+            line.setColor(Color.rgb(0, 255, 140));
+        }
 
         // Telemetry.
         text.setTextSize(28f);

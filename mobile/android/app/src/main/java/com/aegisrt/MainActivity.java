@@ -108,9 +108,11 @@ public class MainActivity extends Activity
     private boolean recorderStarted;
     private boolean recLogOnly = false;   // synthetic test: data log only, no video
     private Size mPrevSize;
-    // Minimum motion confidence to count as a real target (rejects 1-2px sensor
-    // noise). Runtime-tunable: lowered in Range mode for tiny distant targets.
-    private float detConfMin = 0.0005f;
+    // Minimum motion SIGNIFICANCE (peak contrast / 64) to count as a real target.
+    // Rejects weak sensor noise; runtime-tunable, lowered in Range/Macro for tiny
+    // distant targets (birds/squirrel). A blob must exceed the mask threshold AND
+    // this significance floor.
+    private float detConfMin = 0.40f;
 
     // Range mode: tele lens + infinity/hyperfocal focus + crop-zoom + sensitivity
     private Button rangeButton;
@@ -127,11 +129,27 @@ public class MainActivity extends Activity
     private int searchN = 10;
 
     // Multi-object tracking: one tracker per moving object, grows as needed.
-    private static final int MAX_TRACKS = 16;
+    private static final int MAX_TRACKS = 32;
     private int retireFrames = 45;   // longer hold for small/fast targets (birds)
     private int lockedTrackId = -1;  // lock-on: keep aiming the same track
     private final java.util.ArrayList<Track> tracks = new java.util.ArrayList<>();
     private int nextTrackId = 1;
+    // Focus arbitration: central centroid leads, salient peripheral motion can
+    // capture attention (like an object at the corner of the eye).
+    private int periphCaptureCount = 0;
+    private int capturedTrackId = -1;
+    private double lastAimX = 0.5, lastAimY = 0.5;
+    private long lastAimMs = 0;
+    private String focusSrc = "C";   // C=central, P=peripheral, L=lock
+    // Lens-tap contrast-AF: drive the lens manually and hill-climb sharpness in
+    // the target's own window (bypasses the camera's region-averaging AF).
+    private boolean focusTapActive = false;
+    private boolean autoFocusTap = false;
+    private java.util.ArrayList<Float> tapQueue;
+    private int tapIdx = 0;
+    private boolean tapFineDone = false;
+    private float tapBestFd = 0f, tapBestSharp = -1f;
+    private float tapTargetX = 0.5f, tapTargetY = 0.5f;
 
     // Synthetic multi-object test (intent extra "synthetic_objects"): feeds N
     // moving discs through the same pipeline as the camera, no lens needed.
@@ -144,11 +162,22 @@ public class MainActivity extends Activity
     private final float[][] synthVel = new float[MAX_TRACKS][2];
     private int subGrid = 2;   // grid-of-grids blocks per side, set from centre tracker
     private int synthRadius = 14;  // synthetic disc radius; small => tiny-target test
+    private final int[] synthRad = new int[MAX_TRACKS];  // per-object radius (mixed test)
+    private boolean syntheticMixed = false;  // alternate big + tiny movers
+    private boolean syntheticEgo = false;    // panning textured scene (drone-motion test)
+    private byte[] egoTex;
+    private int egoPanX = 0;
     private float vFovDeg = 0; // vertical field of view, for monocular ranging
     private float hFovDeg = 0; // horizontal field of view, for bearing
 
     private static class Track {
         int id; float x, y, conf; long lastFrame; int hits;
+        float area;                // blob pixels / total (for monocular ranging)
+        float vx, vy;              // EMA velocity (normalized units / frame)
+        float coh;                 // motion coherence: |EMA v| / EMA|v| (smooth=1)
+        float speedEma;            // EMA of instantaneous speed
+        float eff;                 // effective significance = conf * coherence boost
+        float gate = 1.0f;         // learned animal-probability (birdgate), EMA
         float depth, elev, bear;   // monocular 3D fix: range m, elevation deg, bearing deg
         boolean live;              // matched/spawned this frame (vs stale duplicate)
     }
@@ -159,6 +188,12 @@ public class MainActivity extends Activity
     private int frameW = 0, frameH = 0;
     private int frameCount = 0;
     private boolean backgroundSeeded = false;
+    // Ego-motion compensation (drone): align the background to the moving
+    // viewpoint before subtraction so platform motion isn't false targets.
+    private boolean egoComp = false;
+    private boolean egoAuto = true;    // auto-enable compensation when gyro shows flight
+    private byte[] prevFrame;
+    private float egoShiftX = 0f, egoShiftY = 0f;
 
     // Sensor (gyro)
     private SensorManager sensorManager;
@@ -177,6 +212,16 @@ public class MainActivity extends Activity
     private float[][] tfliteOutput;
     private long lastTfliteNs = 0;
     private static final int TFL_IN = 32;
+
+    // Learned appearance gate (birdgate): scores a motion-candidate patch as
+    // animal/bird vs vegetation/clutter, so focus prefers a bird over a moving twig.
+    private org.tensorflow.lite.Interpreter birdGate;
+    private boolean birdGateReady = false;
+    private String gateStatus = "not loaded";
+    private float[][][][] birdGateInput;
+    private float[][] birdGateOutput;
+    private final Object birdGateLock = new Object();
+    private static final int GATE_IN = 48;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -241,11 +286,14 @@ public class MainActivity extends Activity
         gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
 
         initTflite();
+        initBirdGate();
 
         // Synthetic multi-object test: adb shell am start -n com.aegisrt/.MainActivity
         //   --ei synthetic_objects 5
         int synthN = getIntent().getIntExtra("synthetic_objects", 0);
         synthRadius = Math.max(1, Math.min(14, getIntent().getIntExtra("synthetic_size", 14)));
+        syntheticMixed = getIntent().getBooleanExtra("synthetic_mixed", false);
+        syntheticEgo = getIntent().getBooleanExtra("synthetic_ego", false);
         if (synthN > 0) {
             final int n = synthN;
             previewView.post(() -> startSynthetic(n));
@@ -257,18 +305,29 @@ public class MainActivity extends Activity
         // outdoor sessions / on-device verification without manual taps.
         if (getIntent().getBooleanExtra("range_mode", false)) {
             rangeMode = true;
-            detConfMin = 0.00003f;
+            detConfMin = 0.16f;
             rangeButton.setText("Range:ON");
         }
         if (getIntent().getBooleanExtra("macro_mode", false)) {
             macroMode = true;
             rangeMode = false;
             zoomFactor = Math.max(zoomFactor, 3f);
-            detConfMin = 0.00001f;
+            detConfMin = 0.13f;
             retireFrames = 90;
             macroButton.setText("Macro:ON");
         }
         int autoRec = getIntent().getIntExtra("auto_rec_seconds", 0);
+        autoFocusTap = getIntent().getBooleanExtra("focus_tap", false);
+        if (getIntent().hasExtra("ego_comp")) {
+            egoComp = getIntent().getBooleanExtra("ego_comp", false);
+            egoAuto = false;   // explicit override disables flight auto-detection
+        }
+        if (autoFocusTap) {
+            previewView.post(() -> {
+                cameraRequested = true;
+                if (previewView.isAvailable() && !cameraRunning) startCamera();
+            });
+        }
         if (autoRec > 0) {
             final long ms = Math.min(autoRec, 7200) * 1000L;
             previewView.post(() -> {
@@ -398,6 +457,7 @@ public class MainActivity extends Activity
             frameH = capSize.getHeight();
             yFrame = new byte[frameW * frameH];
             background = new float[frameW * frameH];
+            prevFrame = new byte[frameW * frameH];
             backgroundSeeded = false;
 
             imageReader = ImageReader.newInstance(frameW, frameH,
@@ -521,6 +581,13 @@ public class MainActivity extends Activity
                         }
                     }, cameraHandler);
             cameraRunning = true;
+            if (autoFocusTap) {
+                cameraHandler.postDelayed(() -> {
+                    float tx = 0.5f, ty = 0.5f;
+                    if (!tracks.isEmpty()) { tx = tracks.get(0).x; ty = tracks.get(0).y; }
+                    startFocusTap(tx, ty);
+                }, 1500);
+            }
             if (gyroSensor != null)
                 sensorManager.registerListener(this, gyroSensor,
                         SensorManager.SENSOR_DELAY_GAME);
@@ -656,10 +723,12 @@ public class MainActivity extends Activity
         }
     }
 
-    // Associate motion blobs to trackers (nearest within radius), spawn a new
-    // tracker per unmatched object, retire stale ones. Count grows with objects.
+    // Associate motion blobs to trackers (nearest within radius on the PREDICTED
+    // position, so a fast bird stays associated), spawn a new tracker per unmatched
+    // object, retire stale ones. Count grows with objects. Blobs are 4-float:
+    // {cx, cy, significance, area}.
     private void updateTracks(float[] blobs, long frame) {
-        int K = blobs.length / 3;
+        int K = blobs.length / 4;
         // Match only against tracks present at frame start: the list grows as
         // unmatched blobs spawn new tracks, and a fixed-size matched[] indexed
         // by the growing list would overflow (and double-assign one object).
@@ -667,28 +736,38 @@ public class MainActivity extends Activity
         boolean[] matched = new boolean[origN];
         for (int t = 0; t < origN; t++) tracks.get(t).live = false;
         for (int b = 0; b < K; b++) {
-            float x = blobs[3*b], y = blobs[3*b+1], c = blobs[3*b+2];
+            float x = blobs[4*b], y = blobs[4*b+1], c = blobs[4*b+2], area = blobs[4*b+3];
             int best = -1;
             float bd = 0.15f;
             for (int t = 0; t < origN; t++) {
                 if (matched[t]) continue;
                 Track tr = tracks.get(t);
-                float d = (float) Math.hypot(tr.x - x, tr.y - y);
+                float px = tr.x + tr.vx, py = tr.y + tr.vy;   // predicted position
+                float d = (float) Math.hypot(px - x, py - y);
                 if (d < bd) { bd = d; best = t; }
             }
             if (best >= 0) {
                 Track tr = tracks.get(best);
-                tr.x = x; tr.y = y; tr.conf = c; tr.lastFrame = frame; tr.hits++;
+                float dx = x - tr.x, dy = y - tr.y;
+                tr.vx = 0.7f * tr.vx + 0.3f * dx;
+                tr.vy = 0.7f * tr.vy + 0.3f * dy;
+                float inst = (float) Math.hypot(dx, dy);
+                tr.speedEma = 0.7f * tr.speedEma + 0.3f * inst;
+                float sm = (float) Math.hypot(tr.vx, tr.vy);
+                tr.coh = 0.7f * tr.coh + 0.3f * (sm / Math.max(inst, 1e-6f));
+                tr.x = x; tr.y = y; tr.conf = c; tr.area = area;
+                tr.lastFrame = frame; tr.hits++;
                 tr.live = true;
-                float[] sp = spatial(x, y, c);
+                float[] sp = spatial(x, y, area);
                 tr.depth = sp[0]; tr.elev = sp[1]; tr.bear = sp[2];
                 matched[best] = true;
             } else if (tracks.size() < MAX_TRACKS) {
                 Track tr = new Track();
                 tr.id = nextTrackId++;
-                tr.x = x; tr.y = y; tr.conf = c; tr.lastFrame = frame; tr.hits = 1;
-                tr.live = true;
-                float[] sp = spatial(x, y, c);
+                tr.x = x; tr.y = y; tr.conf = c; tr.area = area;
+                tr.lastFrame = frame; tr.hits = 1;
+                tr.live = true; tr.coh = 0.5f;
+                float[] sp = spatial(x, y, area);
                 tr.depth = sp[0]; tr.elev = sp[1]; tr.bear = sp[2];
                 tracks.add(tr);
             }
@@ -711,25 +790,35 @@ public class MainActivity extends Activity
                         ta.y = (ta.y * ta.conf + tb.y * tb.conf) / w;
                     }
                     ta.conf = Math.max(ta.conf, tb.conf);
+                    ta.area = Math.max(ta.area, tb.area);
                     ta.hits += tb.hits;
                     tracks.remove(b);
                 }
             }
         }
-        // Primary/centre tracker = strongest blob, kept at index 0.
-        tracks.sort((a, b) -> Float.compare(b.conf, a.conf));
+        // Effective significance = peak contrast * coherence boost: a smooth mover
+        // (bird in flight) outranks jittering clutter (wind-blown leaves) of equal
+        // contrast. Any size: conf is peak contrast, not area.
+        for (Track tr : tracks) {
+            float boost = 0.6f + 0.8f * Math.min(1f, tr.coh);
+            float gf = 0.3f + 0.7f * tr.gate;   // learned gate: animal kept, clutter suppressed
+            tr.eff = tr.conf * boost * gf;
+        }
+        // Primary/centre tracker = most significant coherent mover, kept at index 0.
+        tracks.sort((a, b) -> Float.compare(b.eff, a.eff));
     }
 
     // Monocular spatial fix (estimate): range from apparent size + vertical FOV,
     // elevation / bearing from screen position relative to the horizon/centre.
     // Real-world height assumed by size class (bird / person / vehicle).
-    private float[] spatial(float x, float y, float conf) {
+    // area = blob pixels / total pixels (apparent size), NOT significance.
+    private float[] spatial(float x, float y, float area) {
         float vfov = vFovDeg > 0 ? vFovDeg : 50f;
         float hfov = hFovDeg > 0 ? hFovDeg : 65f;
-        float fracH = (float) Math.sqrt(Math.max(conf, 1e-6f));
+        float fracH = (float) Math.sqrt(Math.max(area, 1e-6f));
         float realH;
-        if (conf < 0.002f) realH = 0.3f;
-        else if (conf < 0.05f) realH = 1.7f;
+        if (area < 0.002f) realH = 0.3f;
+        else if (area < 0.05f) realH = 1.7f;
         else realH = 1.5f;
         double tanHalf = Math.tan(Math.toRadians(vfov / 2));
         float dist = (float) (realH / (2 * tanHalf * fracH));
@@ -783,11 +872,41 @@ public class MainActivity extends Activity
         frameW = 640; frameH = 480;
         yFrame = new byte[frameW * frameH];
         background = new float[frameW * frameH];
+        prevFrame = new byte[frameW * frameH];
+        egoPanX = 0;
+        if (syntheticEgo) {
+            // Structured (blurred) texture; panning it frame-to-frame simulates drone
+            // flight. Smooth blobs survive downsampling so motion estimation is reliable.
+            float[] tex = new float[frameW * frameH];
+            java.util.Random tr = new java.util.Random(123);
+            for (int i = 0; i < tex.length; i++) tex[i] = 60 + tr.nextInt(120);
+            for (int pass = 0; pass < 1; pass++) {
+                float[] tmp = new float[tex.length];
+                for (int y = 0; y < frameH; y++)
+                    for (int x = 0; x < frameW; x++) {
+                        int p = y * frameW + x;
+                        int xm = (x - 1 + frameW) % frameW, xp = (x + 1) % frameW;
+                        int ym = (y - 1 + frameH) % frameH, yp = (y + 1) % frameH;
+                        tmp[p] = (tex[p] + tex[y*frameW+xm] + tex[y*frameW+xp]
+                                + tex[ym*frameW+x] + tex[yp*frameW+x]) / 5f;
+                    }
+                System.arraycopy(tmp, 0, tex, 0, tex.length);
+            }
+            egoTex = new byte[frameW * frameH];
+            for (int i = 0; i < tex.length; i++) egoTex[i] = (byte) tex[i];
+        }
         // Seed with a CLEAN frame (no discs): seeding with the objects present
         // would leave permanent ghost blobs at their start positions.
         Arrays.fill(yFrame, (byte) 100);
         for (int i = 0; i < background.length; i++) background[i] = 100f;
         backgroundSeeded = true;
+        if (syntheticEgo && egoTex != null) {
+            // Seed background + prevFrame from a CLEAN pan-0 texture (no discs) so the
+            // panning test starts aligned, mirroring the host verification.
+            System.arraycopy(egoTex, 0, yFrame, 0, egoTex.length);
+            for (int i = 0; i < background.length; i++) background[i] = yFrame[i] & 0xFF;
+            System.arraycopy(yFrame, 0, prevFrame, 0, yFrame.length);
+        }
         tracks.clear();
         java.util.Random rnd = new java.util.Random(42);
         for (int i = 0; i < syntheticObjects; i++) {
@@ -797,7 +916,12 @@ public class MainActivity extends Activity
                     : 60 + i * (frameH - 120f) / (syntheticObjects - 1);
             synthPos[i][0] = 60 + rnd.nextInt(frameW - 120);
             synthPos[i][1] = laneY;
-            synthVel[i][0] = (2 + rnd.nextFloat() * 4) * (rnd.nextBoolean() ? 1 : -1);
+            // Mixed test: alternate big (14px) and tiny (2px) movers; tiny ones are
+            // faster (like a bird) to exercise any-size + coherence ranking.
+            synthRad[i] = syntheticMixed ? ((i % 2 == 0) ? 14 : 2) : synthRadius;
+            float speed = (syntheticMixed && synthRad[i] <= 2)
+                    ? (5 + rnd.nextFloat() * 4) : (2 + rnd.nextFloat() * 4);
+            synthVel[i][0] = speed * (rnd.nextBoolean() ? 1 : -1);
             synthVel[i][1] = 0;
         }
         startSyntheticLog();
@@ -845,7 +969,17 @@ public class MainActivity extends Activity
 
     private void syntheticTick() {
         if (!syntheticActive) return;
-        Arrays.fill(yFrame, (byte) 100);
+        if (syntheticEgo && egoTex != null) {
+            egoPanX = (egoPanX + 6) % frameW;   // simulate drone pan (6 px/frame)
+            for (int y = 0; y < frameH; y++)
+                for (int x = 0; x < frameW; x++) {
+                    int sx = (x - egoPanX) % frameW;
+                    if (sx < 0) sx += frameW;
+                    yFrame[y * frameW + x] = egoTex[y * frameW + sx];
+                }
+        } else {
+            Arrays.fill(yFrame, (byte) 100);
+        }
         for (int i = 0; i < syntheticObjects; i++) {
             float x = synthPos[i][0] + synthVel[i][0];
             float y = synthPos[i][1] + synthVel[i][1];
@@ -854,12 +988,16 @@ public class MainActivity extends Activity
             synthPos[i][0] = Math.max(20, Math.min(frameW - 20, x));
             synthPos[i][1] = Math.max(20, Math.min(frameH - 20, y));
             int cx = (int) synthPos[i][0], cy = (int) synthPos[i][1];
-            for (int dy = -synthRadius; dy <= synthRadius; dy++)
-                for (int dx = -synthRadius; dx <= synthRadius; dx++)
-                    if (dx * dx + dy * dy <= synthRadius * synthRadius) {
+            int rad = synthRad[i];
+            // Tiny movers are dimmer (like a distant bird): low contrast + small,
+            // so size-ranking would drop them but significance-ranking keeps them.
+            byte val = (byte) ((syntheticMixed && rad <= 2) ? 130 : 230);
+            for (int dy = -rad; dy <= rad; dy++)
+                for (int dx = -rad; dx <= rad; dx++)
+                    if (dx * dx + dy * dy <= rad * rad) {
                         int px = cx + dx, py = cy + dy;
                         if (px >= 0 && px < frameW && py >= 0 && py < frameH)
-                            yFrame[py * frameW + px] = (byte) 230;
+                            yFrame[py * frameW + px] = val;
                     }
         }
         processFrame(recordingGeneration, true);
@@ -885,42 +1023,148 @@ public class MainActivity extends Activity
                 syntheticObjects, n, synthFrameNo, recPath)));
     }
 
-    // Sight-focus: put the AF/AE metering window on the moving target and keep
-    // continuous-video AF, so focus tracks the target like a sight (no full
-    // active sweep each frame - smooth enough for a live feed / drone).
-    private void sightFocus(double nx, double ny) {
-        if (captureSession == null || cameraDevice == null) return;
+    // Sight-focus: put the PRIMARY AF/AE metering window on the main aim (central
+    // centroid / lock / captured peripheral) and add lower-weight windows on
+    // significant peripheral movers, so the lens also considers objects at the
+    // corner of the eye. Keeps continuous-video AF. Returns the number of AF
+    // regions actually used (capped by the lens's CONTROL_MAX_REGIONS_AF).
+    private int sightFocus(double nx, double ny, java.util.List<Track> periph, String src) {
+        if (captureSession == null || cameraDevice == null) return 0;
         try {
             CameraManager m = (CameraManager) getSystemService(CAMERA_SERVICE);
-            Rect sensor = m.getCameraCharacteristics(cameraId)
-                    .get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+            CameraCharacteristics cc = m.getCameraCharacteristics(cameraId);
+            Rect sensor = cc.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
             SurfaceTexture st = previewView.getSurfaceTexture();
-            if (sensor == null || st == null) return;
+            if (sensor == null || st == null) return 0;
             Surface preview = new Surface(st);
-            int cx = (int) (nx * sensor.width());
-            int cy = (int) (ny * sensor.height());
+            Integer afMax = cc.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+            Integer aeMax = cc.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE);
+            int afCap = afMax != null ? Math.max(1, afMax) : 1;
+            int aeCap = aeMax != null ? Math.max(1, aeMax) : 1;
             int half = Math.max(sensor.width(), sensor.height()) / ((macroMode || rangeMode) ? 28 : 12);
-            Rect r = new Rect(Math.max(0, cx - half), Math.max(0, cy - half),
-                    Math.min(sensor.width(), cx + half),
-                    Math.min(sensor.height(), cy + half));
-            MeteringRectangle mr = new MeteringRectangle(r,
-                    MeteringRectangle.METERING_WEIGHT_MAX);
+            java.util.ArrayList<MeteringRectangle> af = new java.util.ArrayList<>();
+            java.util.ArrayList<MeteringRectangle> ae = new java.util.ArrayList<>();
+            af.add(region(sensor, nx, ny, half, MeteringRectangle.METERING_WEIGHT_MAX));
+            ae.add(region(sensor, nx, ny, half, MeteringRectangle.METERING_WEIGHT_MAX));
+            // Peripheral windows (wider, lower weight) so corner objects are considered.
+            int phalf = Math.max(sensor.width(), sensor.height()) / 16;
+            for (Track tk : periph) {
+                if (af.size() >= afCap && ae.size() >= aeCap) break;
+                MeteringRectangle pr = region(sensor, tk.x, tk.y, phalf, 600);
+                if (af.size() < afCap) af.add(pr);
+                if (ae.size() < aeCap) ae.add(pr);
+            }
             CaptureRequest.Builder req = cameraDevice
                     .createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
             req.addTarget(preview);
             req.addTarget(imageReader.getSurface());
             if (videoActive && recorderSurface != null) req.addTarget(recorderSurface);
             req.set(CaptureRequest.CONTROL_AF_MODE, pickAfMode());
-            req.set(CaptureRequest.CONTROL_AF_REGIONS, new MeteringRectangle[]{mr});
-            req.set(CaptureRequest.CONTROL_AE_REGIONS, new MeteringRectangle[]{mr});
+            req.set(CaptureRequest.CONTROL_AF_REGIONS, af.toArray(new MeteringRectangle[0]));
+            req.set(CaptureRequest.CONTROL_AE_REGIONS, ae.toArray(new MeteringRectangle[0]));
             req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
             req.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
             captureSession.setRepeatingRequest(req.build(), null, cameraHandler);
-            Log.d("AegisRT", "sightFocus div=" + ((macroMode || rangeMode) ? 28 : 12)
+            Log.d("AegisRT", "sightFocus src=" + src + " regions=" + af.size()
                     + " at (" + nx + "," + ny + ") macro=" + macroMode);
+            return af.size();
         } catch (Exception e) {
             Log.w("AegisRT", "sightFocus: " + e.getMessage());
+            return 0;
         }
+    }
+
+    // A metering rectangle centred at normalized (nx,ny), half-size and weight.
+    private MeteringRectangle region(Rect sensor, double nx, double ny, int half, int weight) {
+        int cx = (int) (nx * sensor.width());
+        int cy = (int) (ny * sensor.height());
+        Rect r = new Rect(Math.max(0, cx - half), Math.max(0, cy - half),
+                Math.min(sensor.width(), cx + half),
+                Math.min(sensor.height(), cy + half));
+        return new MeteringRectangle(r, weight);
+    }
+
+    // ---- Lens-tap contrast-AF: drive the lens and hill-climb sharpness ----
+    // Set manual focus (AF off) at a diopter value via the repeating request.
+    private void setManualFocus(float diopters) {
+        if (captureSession == null || cameraDevice == null) return;
+        try {
+            SurfaceTexture st = previewView.getSurfaceTexture();
+            if (st == null) return;
+            Surface preview = new Surface(st);
+            CaptureRequest.Builder req = cameraDevice
+                    .createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+            req.addTarget(preview);
+            req.addTarget(imageReader.getSurface());
+            if (videoActive && recorderSurface != null) req.addTarget(recorderSurface);
+            req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+            req.set(CaptureRequest.LENS_FOCUS_DISTANCE, diopters);
+            req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            req.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
+            captureSession.setRepeatingRequest(req.build(), null, cameraHandler);
+        } catch (Exception e) {
+            Log.w("AegisRT", "manualFocus: " + e.getMessage());
+        }
+    }
+
+    // Sharpness (Tenengrad) of a window centred on normalized (nx,ny) in the live
+    // Y frame, via the portable native metric. half = window half-size in pixels.
+    private float measureWindowSharpness(float nx, float ny, int half) {
+        int cx = Math.round(nx * frameW), cy = Math.round(ny * frameH);
+        int x0 = Math.max(0, cx - half), y0 = Math.max(0, cy - half);
+        int x1 = Math.min(frameW, cx + half), y1 = Math.min(frameH, cy + half);
+        return afSharpness(yFrame, frameW, frameH, x0, y0, x1, y1);
+    }
+
+    // Start a contrast-AF sweep on the target window: coarse 0..10 diopters, then
+    // fine ±1 around the best, holding the sharpest. Async on the camera thread;
+    // each step waits for the lens to settle before measuring.
+    private void startFocusTap(float nx, float ny) {
+        if (focusTapActive || captureSession == null || cameraDevice == null) return;
+        focusTapActive = true;
+        tapTargetX = nx;
+        tapTargetY = ny;
+        tapQueue = new java.util.ArrayList<>();
+        for (float f = 0f; f <= 10.0f; f += 1.0f) tapQueue.add(f);
+        tapIdx = 0;
+        tapFineDone = false;
+        tapBestSharp = -1f;
+        tapBestFd = 0f;
+        focusLabel = "TAP";
+        Log.d("AegisRT", "FOCUSTAP start target=(" + nx + "," + ny + ")");
+        cameraHandler.post(this::focusTapTick);
+    }
+
+    private void focusTapTick() {
+        if (!focusTapActive || captureSession == null) { focusTapActive = false; return; }
+        if (tapIdx >= tapQueue.size()) {
+            if (!tapFineDone) {
+                tapFineDone = true;
+                float b = tapBestFd;
+                tapQueue = new java.util.ArrayList<>();
+                for (float f = Math.max(0f, b - 1f); f <= Math.min(10f, b + 1f) + 1e-6; f += 0.25f)
+                    tapQueue.add(f);
+                tapIdx = 0;
+                cameraHandler.post(this::focusTapTick);
+            } else {
+                setManualFocus(tapBestFd);
+                focusLabel = String.format(java.util.Locale.US, "TAP%.1f", tapBestFd);
+                Log.d("AegisRT", String.format(java.util.Locale.US,
+                        "FOCUSTAP done bestFd=%.2f sharp=%.0f target=(%.2f,%.2f)",
+                        tapBestFd, tapBestSharp, tapTargetX, tapTargetY));
+                focusTapActive = false;
+            }
+            return;
+        }
+        final float fd = tapQueue.get(tapIdx);
+        setManualFocus(fd);
+        cameraHandler.postDelayed(() -> {
+            float s = measureWindowSharpness(tapTargetX, tapTargetY, 48);
+            Log.d("AegisRT", String.format(java.util.Locale.US, "FOCUSTAP fd=%.2f sharp=%.0f", fd, s));
+            if (s > tapBestSharp) { tapBestSharp = s; tapBestFd = fd; }
+            tapIdx++;
+            cameraHandler.postDelayed(this::focusTapTick, 20);
+        }, 200);   // lens settle time
     }
 
     // ---- Range mode: tele lens + infinity focus + crop-zoom ----
@@ -1018,7 +1262,7 @@ public class MainActivity extends Activity
     private void toggleRange() {
         rangeMode = !rangeMode;
         if (rangeMode) macroMode = false;
-        detConfMin = macroMode ? 0.00001f : (rangeMode ? 0.00003f : 0.0005f);
+        detConfMin = macroMode ? 0.13f : (rangeMode ? 0.16f : 0.40f);
         retireFrames = (macroMode || rangeMode) ? 90 : 45;
         Log.d("AegisRT", "Range mode " + (rangeMode ? "ON (tele+infinity+zoom)" : "OFF"));
         runOnUiThread(() -> {
@@ -1045,7 +1289,7 @@ public class MainActivity extends Activity
     private void toggleMacro() {
         macroMode = !macroMode;
         if (macroMode) { rangeMode = false; zoomFactor = Math.max(zoomFactor, 3f); }
-        detConfMin = macroMode ? 0.00001f : (rangeMode ? 0.00003f : 0.0005f);
+        detConfMin = macroMode ? 0.13f : (rangeMode ? 0.16f : 0.40f);
         retireFrames = (macroMode || rangeMode) ? 90 : 45;
         Log.d("AegisRT", "Macro mode " + (macroMode ? "ON (small-target tight AF)" : "OFF"));
         runOnUiThread(() -> {
@@ -1088,7 +1332,8 @@ public class MainActivity extends Activity
             writer = new BufferedWriter(new FileWriter(log));
             writer.write("{\"type\":\"session\",\"start\":\"" + ts + "\",\"grid\":\""
                     + currentSearchN() + "x" + currentSearchN() + "\",\"mode\":\"field\",\"goal\":\"birds/landscape\","
-                    + "\"hit_rule\":\"all_tracks_localized\"}\n");
+                    + "\"hit_rule\":\"all_tracks_localized\",\"conf\":\"peak_significance\","
+                    + "\"focus\":\"central_centroid+peripheral\",\"max_tracks\":" + MAX_TRACKS + "}\n");
             writer.flush();
         } catch (IOException | SecurityException e) {
             if (writer != null) try { writer.close(); } catch (IOException ignored) { }
@@ -1245,17 +1490,43 @@ public class MainActivity extends Activity
                 // difference isn't dominated by the initial flat guess.
                 for (int i = 0; i < yFrame.length; i++)
                     background[i] = yFrame[i] & 0xFF;
+                if (prevFrame != null) System.arraycopy(yFrame, 0, prevFrame, 0, yFrame.length);
                 backgroundSeeded = true;
                 frameCount++;
                 return;
             }
+            // Ego-motion compensation: align the background to the current viewpoint
+            // so a moving drone's own flight doesn't register as false motion.
+            // Auto-enable for flight: gyro magnitude with hysteresis (on >0.3, off <0.1).
+            if (egoAuto) {
+                float g = (float) Math.hypot(gyroX, gyroY);
+                if (g > 0.3f) egoComp = true;
+                else if (g < 0.1f) egoComp = false;
+            }
+            if (egoComp && prevFrame != null) {
+                float[] sh = compensateBackground(prevFrame, yFrame, frameW, frameH, background);
+                egoShiftX = sh[0];
+                egoShiftY = sh[1];
+            }
             float[] blobs = detectMultiMotion(yFrame, frameW, frameH, background, 0.05f,
                     (macroMode || rangeMode) ? 8 : 24,
-                    (macroMode || rangeMode) ? 2 : 8);
+                    (macroMode || rangeMode) ? 1 : 8);   // minPx=1: single-px distant birds
+            if (prevFrame != null) System.arraycopy(yFrame, 0, prevFrame, 0, yFrame.length);
             float[] det = blobs.length >= 3
                     ? new float[]{blobs[0], blobs[1], blobs[2]} : new float[]{-1, -1, 0};
             frameCount++;
             updateTracks(blobs, frameCount);
+            // Learned appearance gate: re-score the top tracks periodically so focus
+            // prefers an animal over a moving twig. New tracks start neutral (1.0)
+            // so a fresh bird isn't suppressed before the gate has seen it.
+            if (birdGateReady && frameCount % 4 == 0) {
+                int ng = Math.min(8, tracks.size());
+                for (int i = 0; i < ng; i++) {
+                    Track tk = tracks.get(i);
+                    float g = runBirdGate(yFrame, tk.x, tk.y);
+                    if (g >= 0) tk.gate = 0.6f * tk.gate + 0.4f * g;
+                }
+            }
             // Centre/primary tracker drives the sizing maths: the grid granularity
             // scales with the object count (more objects -> finer sub-grids).
             subGrid = Math.min(4, Math.max(2,
@@ -1263,18 +1534,67 @@ public class MainActivity extends Activity
             // Adaptive search grid: 10x10 live; finer in Range mode, scaling with
             // zoom (16 x zoom -> up to 64x64) for wide-area SAR sweeps.
             searchN = currentSearchN();
-            // Lock-on for small targets: keep aiming the SAME track (the bird /
-            // spider) instead of jumping to the biggest blob each frame.
+            // ---- Focus arbitration: the central centroid leads the main focus; a
+            // salient peripheral mover can capture attention (object at the corner
+            // of the eye); macro/range lock-on keeps aiming the SAME small target. ----
             double aimX = det[0], aimY = det[1];
+            double aimVX = 0, aimVY = 0;
+            String src = "C";
             if ((macroMode || rangeMode) && !tracks.isEmpty()) {
                 Track lock = null;
                 for (Track tk : tracks) if (tk.id == lockedTrackId) { lock = tk; break; }
                 if (lock == null) { lock = tracks.get(0); lockedTrackId = lock.id; }
-                aimX = lock.x; aimY = lock.y;
-            } else if (!macroMode && !rangeMode) {
+                aimX = lock.x; aimY = lock.y; aimVX = lock.vx; aimVY = lock.vy;
+                src = "L";
+            } else if (!tracks.isEmpty()) {
                 lockedTrackId = -1;
+                // Central centroid: significance-weighted centroid of live tracks,
+                // centrality-weighted so the centre leads but peripheral motion pulls.
+                float sw = 0, sx = 0, sy = 0, svx = 0, svy = 0;
+                float centralSig = 0, periphSig = 0; Track periphBest = null;
+                for (Track tk : tracks) {
+                    if (!tk.live) continue;
+                    float dc = (float) Math.hypot(tk.x - 0.5, tk.y - 0.5);
+                    float cw = 0.35f + 0.65f * (float) Math.exp(-(dc * dc) / (0.35f * 0.35f));
+                    float w = tk.eff * cw;
+                    sw += w; sx += tk.x * w; sy += tk.y * w;
+                    svx += tk.vx * w; svy += tk.vy * w;
+                    if (dc <= 0.30f) { if (tk.eff > centralSig) centralSig = tk.eff; }
+                    else if (tk.eff > periphSig) { periphSig = tk.eff; periphBest = tk; }
+                }
+                if (sw > 0) { aimX = sx / sw; aimY = sy / sw; aimVX = svx / sw; aimVY = svy / sw; }
+                // Attention capture: a peripheral mover notably stronger than the
+                // centre, sustained a few frames, pulls the main focus onto it.
+                if (periphBest != null && periphSig > centralSig * 1.4f) {
+                    if (capturedTrackId == periphBest.id) periphCaptureCount++;
+                    else { capturedTrackId = periphBest.id; periphCaptureCount = 1; }
+                    if (periphCaptureCount >= 6) {
+                        aimX = periphBest.x; aimY = periphBest.y;
+                        aimVX = periphBest.vx; aimVY = periphBest.vy;
+                        src = "P";
+                    }
+                } else { periphCaptureCount = 0; capturedTrackId = -1; }
+            } else {
+                lockedTrackId = -1; periphCaptureCount = 0; capturedTrackId = -1;
             }
+            // Motion lead: aim a few frames ahead of the target's velocity so focus
+            // meets a fast mover (bird) instead of chasing its last position.
+            final double lead = 4.0;   // ~4 frames (~130 ms at 30 fps)
+            aimX = Math.max(0, Math.min(1, aimX + aimVX * lead));
+            aimY = Math.max(0, Math.min(1, aimY + aimVY * lead));
+            // Peripheral movers for multi-region AF: the lens also considers objects
+            // away from the main aim (corner of the eye), strongest first.
+            java.util.ArrayList<Track> periph = new java.util.ArrayList<>();
+            for (Track tk : tracks) {
+                if (!tk.live || tk.eff < detConfMin) continue;
+                if (Math.hypot(tk.x - aimX, tk.y - aimY) < 0.08) continue;
+                periph.add(tk);
+            }
+            periph.sort((a, b) -> Float.compare(b.eff, a.eff));
+            focusSrc = src;
             final double fX = aimX, fY = aimY;
+            final String fSrc = src;
+            final java.util.ArrayList<Track> fPeriph = periph;
             // Multi-target Grover: ONE coordinated quantum search hunts every
             // tracked object at once. Probes ~ number of objects; a hit means
             // ALL tracks were localized (stricter than the old primary-only rule).
@@ -1296,14 +1616,16 @@ public class MainActivity extends Activity
                     if (qm[2 + i] == 1) qFound++;
             }
             final int qF = qFound, qP = qProbes;
-            // Per-grid centroids (overlapping windows); strongest seeds the fine search.
+            // Per-grid centroids + peak significance (overlapping windows); the
+            // strongest-contrast window seeds the fine search, so a tiny sharp mover
+            // wins over a big diffuse blob (harness the grids for any size).
             float[] gc = gridCentroids(yFrame, frameW, frameH, background, 0.05f,
                     (macroMode || rangeMode) ? 8 : 24, subGrid);
-            float ghx = det[0], ghy = det[1], gmass = 0;
+            float ghx = det[0], ghy = det[1], gpeak = 0;
             int activeGrids = 0;
-            for (int c = 0; c < gc.length / 3; c++) {
-                if (gc[3*c+2] > 0) activeGrids++;
-                if (gc[3*c+2] > gmass) { gmass = gc[3*c+2]; ghx = gc[3*c]; ghy = gc[3*c+1]; }
+            for (int c = 0; c < gc.length / 4; c++) {
+                if (gc[4*c+2] > 0) activeGrids++;
+                if (gc[4*c+3] > gpeak) { gpeak = gc[4*c+3]; ghx = gc[4*c]; ghy = gc[4*c+1]; }
             }
             Log.d("AegisRT", String.format("frame %d: det=(%.2f,%.2f) conf=%.3f gyro=(%.2f,%.2f) tracks=%d",
                     frameCount, det[0], det[1], det[2], gyroX, gyroY, tracks.size()));
@@ -1311,9 +1633,9 @@ public class MainActivity extends Activity
             // HUD scope: reticle per tracker + sub-grid + zoom/focus/hits telemetry.
             final boolean has = det[2] > 0;
             final float hx2 = det[0], hy2 = det[1], hc = det[2];
-            final String tl = String.format(java.util.Locale.US, "%s  ZOOM %.1fx  FOCUS %s",
+            final String tl = String.format(java.util.Locale.US, "%s  ZOOM %.1fx  FOCUS %s·%s",
                     rangeMode ? "RANGE" : (macroMode ? "MACRO" : "LIVE"),
-                    (rangeMode || macroMode) ? zoomFactor : 1.0f, focusLabel);
+                    (rangeMode || macroMode) ? zoomFactor : 1.0f, focusLabel, fSrc);
             final int hitsNow = trackActive ? trackHits : (recActive ? recHits : 0);
             final int nT = tracks.size();
             final float[] xs = new float[nT], ys = new float[nT];
@@ -1329,6 +1651,7 @@ public class MainActivity extends Activity
                 hud.update(has, hx2, hy2, hc, tl, tr);
                 hud.setTracks(nT, xs, ys, ids, sg);
                 hud.setQuantum(qF, nT, qP);
+                hud.setAim((float) fX, (float) fY, fSrc);
             });
 
             // ---- field recording: log motion AND idle so a static landscape still records ----
@@ -1350,23 +1673,28 @@ public class MainActivity extends Activity
                             if (i > 0) trk.append(',');
                             trk.append(String.format(java.util.Locale.US,
                                     "{\"id\":%d,\"x\":%.3f,\"y\":%.3f,\"conf\":%.3f,"
-                                            + "\"d\":%.1f,\"el\":%.1f,\"br\":%.1f,\"qf\":%d}",
+                                            + "\"d\":%.1f,\"el\":%.1f,\"br\":%.1f,\"qf\":%d,\"gate\":%.2f}",
                                     tk.id, tk.x, tk.y, tk.conf, tk.depth, tk.elev, tk.bear,
-                                    qFlags != null && 2 + i < qFlags.length ? qFlags[2 + i] : 0));
+                                    qFlags != null && 2 + i < qFlags.length ? qFlags[2 + i] : 0,
+                                    tk.gate));
                         }
                         recWrite(String.format(java.util.Locale.US,
                                 "{\"type\":\"det\",\"t\":%d,\"frame\":%d,\"x\":%.3f,\"y\":%.3f,"
                                         + "\"conf\":%.3f,\"gx\":%.3f,\"gy\":%.3f,\"hit\":%d,"
+                                        + "\"ego\":[%.0f,%.0f],"
                                         + "\"n\":%d,\"q\":{\"found\":%d,\"probes\":%d,\"all\":%d},"
                                         + "\"tracks\":[%s]}",
                                 t, frameCount, det[0], det[1], det[2], gyroX, gyroY, hit,
+                                egoShiftX, egoShiftY,
                                 tracks.size(), qF, qP, qAll ? 1 : 0, trk.toString()));
-                        if (now - recLastSightMs > 500) {
+                        boolean moved = Math.hypot(fX - lastAimX, fY - lastAimY) > 0.025;
+                        if (now - recLastSightMs > 250 || (moved && now - recLastSightMs > 120)) {
                             recLastSightMs = now;
-                            sightFocus(fX, fY);
+                            lastAimX = fX; lastAimY = fY;
+                            int nreg = sightFocus(fX, fY, fPeriph, fSrc);
                             recWrite(String.format(java.util.Locale.US,
-                                    "{\"type\":\"focus\",\"t\":%d,\"x\":%.3f,\"y\":%.3f}",
-                                    t, det[0], det[1]));
+                                    "{\"type\":\"focus\",\"t\":%d,\"x\":%.3f,\"y\":%.3f,\"src\":\"%s\",\"regions\":%d}",
+                                    t, fX, fY, fSrc, nreg));
                         }
                     }
                     if (now - recLastStatsMs > 5000) {
@@ -1394,9 +1722,11 @@ public class MainActivity extends Activity
                 // search localized every tracked object.
                 if (qAll) trackHits++;
                 long now = System.currentTimeMillis();
-                if (now - trackLastSightMs > 500) {   // re-aim the sight ~2x/sec
+                boolean moved = Math.hypot(fX - lastAimX, fY - lastAimY) > 0.025;
+                if (now - trackLastSightMs > 250 || (moved && now - trackLastSightMs > 120)) {
                     trackLastSightMs = now;
-                    sightFocus(fX, fY);
+                    lastAimX = fX; lastAimY = fY;
+                    sightFocus(fX, fY, fPeriph, fSrc);
                 }
                 if (now - trackLastLogMs > 10_000) {
                     trackLastLogMs = now;
@@ -1502,6 +1832,7 @@ public class MainActivity extends Activity
     private String lastResultText() {
         return "AegisRT Camera Demo\n" +
                 "NNAPI/TPU: " + tfliteStatus + "\n" +
+                "Gate: " + gateStatus + "\n" +
                 "Camera: " + (cameraRunning ? "running" : "off") +
                 " (" + frameW + "x" + frameH + ")";
     }
@@ -1568,6 +1899,46 @@ public class MainActivity extends Activity
             int cr = best / 10, cc = best % 10;
             return new float[]{ (cc + 0.5f) / 10f, (cr + 0.5f) / 10f,
                     tfliteOutput[0][best] };
+        }
+    }
+
+    // Load the learned appearance gate (birdgate.tflite) on the NNAPI delegate.
+    private void initBirdGate() {
+        try {
+            org.tensorflow.lite.Interpreter.Options opts =
+                    new org.tensorflow.lite.Interpreter.Options();
+            opts.addDelegate(new org.tensorflow.lite.nnapi.NnApiDelegate());
+            birdGate = new org.tensorflow.lite.Interpreter(
+                    modelFromAssets("birdgate.tflite"), opts);
+            birdGateInput = new float[1][GATE_IN][GATE_IN][1];
+            birdGateOutput = new float[1][1];
+            birdGateReady = true;
+            gateStatus = "birdgate NNAPI active";
+            Log.d("AegisRT", "BirdGate ready: " + gateStatus);
+        } catch (Exception e) {
+            gateStatus = "birdgate off (" + e.getMessage() + ")";
+            Log.w("AegisRT", "BirdGate init failed: " + e.getMessage());
+        }
+    }
+
+    // Score a 48x48 patch centred on normalized (nx,ny) as animal/bird (0..1).
+    // Returns -1 if not ready. Serialized: the NNAPI interpreter is shared.
+    private float runBirdGate(byte[] y, float nx, float ny) {
+        if (!birdGateReady || frameW < GATE_IN || frameH < GATE_IN) return -1f;
+        synchronized (birdGateLock) {
+            int cx = Math.round(nx * frameW), cy = Math.round(ny * frameH);
+            int x0 = Math.max(0, Math.min(frameW - GATE_IN, cx - GATE_IN / 2));
+            int y0 = Math.max(0, Math.min(frameH - GATE_IN, cy - GATE_IN / 2));
+            for (int r = 0; r < GATE_IN; r++)
+                for (int c = 0; c < GATE_IN; c++)
+                    birdGateInput[0][r][c][0] =
+                            (y[(y0 + r) * frameW + (x0 + c)] & 0xFF) / 255.0f;
+            try {
+                birdGate.run(birdGateInput, birdGateOutput);
+            } catch (RuntimeException e) {
+                return -1f;
+            }
+            return birdGateOutput[0][0];
         }
     }
 
@@ -1643,12 +2014,14 @@ public class MainActivity extends Activity
     public static native float[] detectMotion(byte[] frame, int width, int height,
                                               float[] background, float alpha, int thresh);
 
-    // Multi-object: float[3*K] = {cx,cy,conf} per motion blob, largest first.
+    // Multi-object: float[4*K] = {cx,cy,significance,area} per motion blob, ranked
+    // by motion significance (peak contrast / 64), up to 32. Any-size detection.
     public static native float[] detectMultiMotion(byte[] frame, int width, int height,
                                                    float[] background, float alpha,
                                                    int thresh, int minPixels);
 
-    // Overlapping grid-of-grids centroids: float[3*W*W], W=2*sub-1, {cx,cy,mass}.
+    // Overlapping grid-of-grids centroids: float[4*W*W], W=2*sub-1,
+    // {cx,cy,mass,peak} per window (peak = strongest contrast / 64).
     public static native float[] gridCentroids(byte[] frame, int width, int height,
                                                float[] background, float alpha,
                                                int thresh, int sub);
@@ -1656,4 +2029,14 @@ public class MainActivity extends Activity
     // Grid-of-grids hierarchical search; returns fine cells visited.
     public static native int searchGridOfGrids(int rows, int cols, double target_x, double target_y,
                                                double hint_x, double hint_y, double sigma, int sub);
+
+    // Contrast-AF sharpness (Tenengrad) of a pixel window in a Y frame; higher =
+    // sharper. Drives the lens-tap focus hill-climb on the tracked target's window.
+    public static native float afSharpness(byte[] frame, int width, int height,
+                                           int x0, int y0, int x1, int y1);
+
+    // Ego-motion compensation: estimate global translation prev->cur and shift the
+    // background model to the current viewpoint (drone-ready). Returns {shiftX,shiftY}.
+    public static native float[] compensateBackground(byte[] prev, byte[] cur,
+                                                      int width, int height, float[] background);
 }

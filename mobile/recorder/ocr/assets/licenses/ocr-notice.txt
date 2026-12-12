@@ -1,0 +1,19 @@
+Offline printed-text reader
+
+Tesseract4Android 4.9.0. Copyright Adaptech s.r.o., Robert Pösel, Google Inc.,
+Robert Theis and the Tesseract Android contributors. Distributed under the
+Apache License 2.0. The Java and JNI wrappers derive from tess-two and
+Tesseract Tools for Android. https://github.com/adaptech-cz/Tesseract4Android
+
+Tesseract OCR 5.5.1. Copyright the Tesseract contributors, Google Inc. and
+Hewlett-Packard Company. Distributed under the Apache License 2.0.
+https://github.com/tesseract-ocr/tesseract
+
+The English data file is from the tessdata_fast distribution. The copyright
+notice is in english-model.txt. The Apache license is in apache-2.0.txt.
+https://github.com/tesseract-ocr/tessdata_fast
+
+Leptonica 1.85.0. See leptonica.txt. https://github.com/DanBloomberg/leptonica
+libpng 1.6.48. See libpng.txt. https://github.com/pnggroup/libpng
+libjpeg 9f. This software is based in part on the work of the Independent
+JPEG Group. See independent-jpeg-group.txt. https://ijg.org
