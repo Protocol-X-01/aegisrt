@@ -1,0 +1,9 @@
+{"type":"session","start":"20261212-161822","grid":"10x10","mode":"field","goal":"birds/landscape","hit_rule":"all_tracks_localized","conf":"peak_significance","focus":"central_centroid+peripheral","max_tracks":32}
+{"type":"stats","t":5004,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"stats","t":10019,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"stats","t":15060,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"stats","t":20093,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"stats","t":25113,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"stats","t":30122,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"stats","t":35139,"hits":0,"detections":0,"tracks":0,"grid":10,"motion":false}
+{"type":"end","t":40172,"hits":0,"detections":0,"dur_s":40.2,"video_status":"saved","end_reason":"user_stop"}

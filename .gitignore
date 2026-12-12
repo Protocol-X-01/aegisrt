@@ -18,3 +18,6 @@ hackathon/test-thermal-detection
 hackathon/test-flight-loop
 hackathon/test-ego-motion
 gpu-bench
+demo/_video_tmp/
+demo/field-rec-start.png
+demo/field-live.png
