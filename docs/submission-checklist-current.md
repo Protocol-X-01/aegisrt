@@ -15,10 +15,10 @@ Deadline: **15 December 2026, 2:00 pm Eastern / 7:00 pm UK (GMT)**.
       before making anything public. Obtain approval for publication.
 - [ ] Verify QNX QEMU startup/demo from the exact deliverable and record it.
 - [x] Demonstration video under three minutes recorded: `demo/aegisrt-demo.mp4`
-      (2:00, 1280x720). Sources are labelled HOST / QNX QEMU CHECK / ANDROID;
+      (2:12, 1280x720). Sources are labelled HOST / QNX QEMU CHECK / ANDROID;
       no QNX runtime footage is claimed.
-- [ ] Upload the demo publicly to YouTube and provide the link. Needs approval;
-      the Devpost entry cannot be completed until this link exists.
+- [x] Demo uploaded publicly to YouTube (approved 12 Dec 2026):
+      https://youtu.be/RJArFtIC6aE — verified unauthenticated (oEmbed 200).
 - [ ] Confirm eligibility, sign-in, required form fields and representation;
       complete the Devpost submission before the deadline with user approval.
 - [ ] Optional tutorial bonus: publish the QNX codelab and provide its URL.

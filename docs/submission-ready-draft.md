@@ -50,9 +50,9 @@ recall, safety certification, guaranteed deadline compliance, or comparative
 camera-app superiority has been demonstrated. Finish the sensor-specific capture
 setup, validate with real labelled frames, and measure timing on the target.
 
-## Required links (fill after review)
+## Required links
 - Public source repository: `https://github.com/Protocol-X-01/aegisrt` (public since 12 Dec 2026)
-- Demonstration video: `demo/aegisrt-demo.mp4` (2:00, public in repo); not yet uploaded to YouTube
+- Demonstration video: https://youtu.be/RJArFtIC6aE (2:12, public on YouTube since 12 Dec 2026; also `demo/aegisrt-demo.mp4` in repo)
 - Optional codelab URL: `docs/qnx-qemu-boot.md` after repository publication
 
 Source: [QNX Global Hackathon official rules](https://qnx.devpost.com/rules),
