@@ -19,8 +19,14 @@ Deadline: **15 December 2026, 2:00 pm Eastern / 7:00 pm UK (GMT)**.
       no QNX runtime footage is claimed.
 - [x] Demo uploaded publicly to YouTube (approved 12 Dec 2026):
       https://youtu.be/RJArFtIC6aE — verified unauthenticated (oEmbed 200).
-- [ ] Confirm eligibility, sign-in, required form fields and representation;
-      complete the Devpost submission before the deadline with user approval.
+- [x] Devpost draft created 12 Dec 2026 (submission 1347271, **not submitted**):
+      overview, project story, built-with tags, repo link, public demo URL,
+      category Robotics & Medical, build/QNX-requirement text saved.
+- [ ] User to complete in the Devpost draft: country of residence,
+      new/existing + explanation, likely-to-use-QNX and skills-helped
+      questions, AI-tools used, eligibility attestations, and the
+      Official Rules/Terms agreement; then approve submission before
+      15 Dec 2026, 7:00 pm UK.
 - [ ] Optional tutorial bonus: publish the QNX codelab and provide its URL.
 
 ## Release blockers and scope
