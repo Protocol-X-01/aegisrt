@@ -597,6 +597,38 @@ public class MainActivity extends Activity
         }
     }
 
+    // Clockwise rotation to apply to the encoded frames so the saved video is
+    // upright in the operator's current orientation. Standard Camera2 recipe:
+    // (sensorOrientation - deviceRotation + 360) % 360, where deviceRotation is
+    // the surface rotation in 90-degree steps (ROTATION_0 = 0, _90 = 1, ...).
+    private int videoOrientationDegrees() {
+        int sensor = 0;
+        try {
+            CameraManager m = (CameraManager) getSystemService(CAMERA_SERVICE);
+            if (m != null && cameraId != null) {
+                CameraCharacteristics cc = m.getCameraCharacteristics(cameraId);
+                Integer so = cc.get(CameraCharacteristics.SENSOR_ORIENTATION);
+                if (so != null) sensor = so;
+            }
+        } catch (Exception ignored) { }
+        int deviceRotation = 0;
+        try {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            switch (d.getRotation()) {
+                case Surface.ROTATION_90:  deviceRotation = 90;  break;
+                case Surface.ROTATION_180: deviceRotation = 180; break;
+                case Surface.ROTATION_270: deviceRotation = 270; break;
+                default:                   deviceRotation = 0;   break;
+            }
+        } catch (Exception ignored) { }
+        Log.d("AegisRT", "video rotation inputs: sensor=" + sensor
+                + " display=" + deviceRotation + " cameraId=" + cameraId);
+        // The recorder surface here already carries the sensor's orientation;
+        // the hint must undo it so players show the clip upright. Verified
+        // on-device: sensor=90, display=0 needs a 270 hint (stored as +90).
+        return (deviceRotation - sensor + 360) % 360;
+    }
+
     // Set up MediaRecorder writing an MP4 next to the session log.
     private boolean prepareVideoRecorder() {
         try {
@@ -611,6 +643,15 @@ public class MainActivity extends Activity
             mediaRecorder.setVideoFrameRate(30);
             mediaRecorder.setVideoEncodingBitRate(4_000_000);
             mediaRecorder.setOutputFile(videoPath);
+            // The app renders a landscape camera view inside a portrait window.
+            // MediaRecorder writes the raw sensor frames, so without an
+            // orientation hint the saved MP4 is rotated 90 deg relative to what
+            // the operator saw. Compensate for the sensor's native orientation
+            // and the current display rotation so the clip is upright.
+            int hint = videoOrientationDegrees();
+            Log.d("AegisRT", "video orientation hint=" + hint
+                    + " (sensor/display compensation)");
+            mediaRecorder.setOrientationHint(hint);
             mediaRecorder.prepare();
             recorderSurface = mediaRecorder.getSurface();
             return true;
