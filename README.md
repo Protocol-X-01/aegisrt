@@ -17,6 +17,24 @@ not a measured camera-app benchmark.
 | ![AegisRT hero — search smarter, track continuously, fail safely](demo/graphics/01-hero.png) | ![Structured search: linear sweep vs weighted grid](demo/graphics/02-structured-search.png) |
 | ![Supervisor recovery timeline](demo/graphics/03-recovery.png) | ![Capability comparison: more than a camera app](demo/graphics/04-comparison.png) |
 
+## Field-log driven fixes
+
+Reviewing the archived field recordings exposed two real defects, now fixed:
+
+- **Crash-safe session logs.** A buffered writer could leave a half-written
+  JSON line when the app was killed, breaking MP4/log pairing. Complete lines
+  are now written and flushed immediately; `mobile/recorder/repair_log.py`
+  drops only a damaged trailing tail (`--check` first) and older damaged logs
+  can be recovered.
+- **Adaptive track association.** The fixed 0.15 association radius respawned
+  fast small targets with a new id every frame. The gate now scales with each
+  track's measured velocity (capped at 0.45). Replaying archived bird-hunt
+  logs raised frame-to-frame identity continuity from 89.8% to 95.6% (tree/sky)
+  and 94.7% to 97.2% (field run).
+
+Reproduce with `python3 mobile/recorder/test_repair_log.py` and
+`python3 tests/track-association-replay.py SESSION.jsonl`.
+
 ## Current hackathon evidence
 
 | Check | What was observed | Where to reproduce it |
