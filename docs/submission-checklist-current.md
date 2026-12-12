@@ -22,11 +22,10 @@ Deadline: **15 December 2026, 2:00 pm Eastern / 7:00 pm UK (GMT)**.
 - [x] Devpost draft created 12 Dec 2026 (submission 1347271, **not submitted**):
       overview, project story, built-with tags, repo link, public demo URL,
       category Robotics & Medical, build/QNX-requirement text saved.
-- [ ] User to complete in the Devpost draft: country of residence,
-      new/existing + explanation, likely-to-use-QNX and skills-helped
-      questions, AI-tools used, eligibility attestations, and the
-      Official Rules/Terms agreement; then approve submission before
-      15 Dec 2026, 7:00 pm UK.
+- [x] Remaining fields completed with the user 12 Dec 2026 (UK, New, Very
+      likely, Significantly, OpenBot, eligibility + Rules agreement) and the
+      entry **submitted**: https://devpost.com/software/aegisrt-structured-search-and-perception-on-qnx
+      Devpost confirmed "Project submitted!" — still editable until the deadline.
 - [ ] Optional tutorial bonus: publish the QNX codelab and provide its URL.
 
 ## Release blockers and scope
