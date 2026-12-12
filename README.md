@@ -5,6 +5,18 @@ demonstration is about a rescue coordinator reviewing a possible sighting.
 Early warning inspired the project. Civil protection and incident review by
 UK and US public agencies are potential secondary uses.
 
+## Visual overview
+
+These graphics are generated deterministically by
+[`demo/make_graphics.py`](demo/make_graphics.py) (Pillow only). They summarise
+the architecture and the evidence linked below; the comparison is conceptual,
+not a measured camera-app benchmark.
+
+| | |
+|---|---|
+| ![AegisRT hero — search smarter, track continuously, fail safely](demo/graphics/01-hero.png) | ![Structured search: linear sweep vs weighted grid](demo/graphics/02-structured-search.png) |
+| ![Supervisor recovery timeline](demo/graphics/03-recovery.png) | ![Capability comparison: more than a camera app](demo/graphics/04-comparison.png) |
+
 ## Current hackathon evidence
 
 | Check | What was observed | Where to reproduce it |
