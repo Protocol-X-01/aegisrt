@@ -738,13 +738,23 @@ public class MainActivity extends Activity
         for (int b = 0; b < K; b++) {
             float x = blobs[4*b], y = blobs[4*b+1], c = blobs[4*b+2], area = blobs[4*b+3];
             int best = -1;
-            float bd = 0.15f;
+            float bd = Float.POSITIVE_INFINITY;
             for (int t = 0; t < origN; t++) {
                 if (matched[t]) continue;
                 Track tr = tracks.get(t);
                 float px = tr.x + tr.vx, py = tr.y + tr.vy;   // predicted position
                 float d = (float) Math.hypot(px - x, py - y);
-                if (d < bd) { bd = d; best = t; }
+                // Adaptive gate: a fast mover (bird, fast drone) can travel far
+                // in one frame. Widen the association radius with the track's
+                // own measured speed so it keeps its identity instead of being
+                // retired and respawned with a new id every frame. Cap it well
+                // below the inter-object spacing to avoid swapping neighbours.
+                float speed = (float) Math.hypot(tr.vx, tr.vy);
+                float radius = Math.min(0.45f, 0.15f + 2.0f * speed);
+                // Compare by d/radius so a fast track's wider gate is usable,
+                // but still prefer the genuinely nearest candidate.
+                float score = d / radius;
+                if (d < radius && score < bd) { bd = score; best = t; }
             }
             if (best >= 0) {
                 Track tr = tracks.get(best);
