@@ -68,7 +68,16 @@ def field_clip(src, seconds, caption, out):
     """Trim a real field recording and add a truthful caption band."""
     cap = TMP / "caption.txt"
     cap.write_text(caption)
+    # Newer clips carry a +90 rotation tag that players honour; ffmpeg does not
+    # apply it automatically, so reproduce that transform here. Older clips have
+    # no tag and are already upright.
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream_side_data=rotation", "-of", "csv=p=0", str(src),
+    ], capture_output=True, text=True).stdout.strip()
+    rotate = "transpose=1," if "90" in probe else ""
     vf = (
+        rotate +
         f"scale={W}:{H}:force_original_aspect_ratio=decrease,"
         f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,"
         "drawbox=x=0:y=640:w=iw:h=80:color=black@0.78:t=fill,"
@@ -129,11 +138,17 @@ def main():
          "ANDROID FIELD: night scene - low-light tracking"),
         ("aegisrt-20261212-162046-7086379620118231511.mp4", 8,
          "ANDROID FIELD: 564/564 hits, 23 tracks, birdgate + ego-motion"),
+        # Post-fix upright footage from the big data partition (not committed).
+        ("/mnt/ProtocolData/AegisRT-recordings/new/"
+         "aegisrt-20261212-195252-6477949039333031549.mp4", 12,
+         "ANDROID FIELD (post-fix): upright night car park, 24 tracks"),
     ]
     for i, (name, secs, cap) in enumerate(field_shots, start=6):
-        src = archive / name
+        # HUD still uses 10.mp4; skip that index when the new clip is present.
+        idx = 11 if len(field_shots) > 4 and i == 10 else i
+        src = Path(name) if Path(name).is_absolute() else archive / name
         if src.exists():
-            clips.append(field_clip(src, secs, cap, TMP / f"{i:02d}.mp4"))
+            clips.append(field_clip(src, secs, cap, TMP / f"{idx:02d}.mp4"))
 
     field = HERE / "field-hud-clean.png"
     if field.exists():

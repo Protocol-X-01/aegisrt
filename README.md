@@ -35,6 +35,13 @@ Reviewing the archived field recordings exposed two real defects, now fixed:
 Reproduce with `python3 mobile/recorder/test_repair_log.py` and
 `python3 tests/track-association-replay.py SESSION.jsonl`.
 
+A further field run (4 recordings, 19:12–19:54 on 12 Dec) confirmed both fixes
+on-device: every clip saved with the upright +90 rotation tag, 100% hit rates
+(249/249, 1061/1061, 238/238, 547/547), and the adaptive gate improved identity
+continuity by 5–13 points per clip (e.g. 84.4% to 94.0% and 80.6% to 91.1%).
+The activity is now locked to portrait so the camera picture no longer flips
+when the phone moves; the HUD still renders its landscape-style view.
+
 ## Current hackathon evidence
 
 | Check | What was observed | Where to reproduce it |
